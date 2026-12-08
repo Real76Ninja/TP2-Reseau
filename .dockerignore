@@ -1,0 +1,12 @@
+# Rien de secret ni d'inutile dans le contexte de construction.
+dev/
+secrets/
+*.key
+*.env
+*.jeton
+bin/
+interface/
+k8s/
+scripts/
+.git/
+*.md

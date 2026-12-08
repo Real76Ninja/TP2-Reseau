@@ -1,0 +1,32 @@
+# Configuration non secrète du serveur. Les secrets sont dans les Secrets serveur-secrets et
+# serveur-cle, créés par scripts/creer-secrets.ps1 (jamais commités).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: serveur-config
+  namespace: echecs
+data:
+  # Ports
+  PORT_API: "8080"      # HTTP derrière la Gateway (le TLS est terminé par Envoy)
+  PORT_UDP: "8081"
+  PORT_RELAIS: "9000"
+  HOTE_RELAIS: "serveur-interne"   # Service headless : le DNS renvoie chaque pod
+  API_TLS: "false"
+  CONFIANCE_PROXY: "true"          # X-Forwarded-For posé par Envoy (dernière entrée)
+  # Base de données
+  DB_HOTE: "bd"
+  DB_PORT: "3306"
+  DB_NOM: "echecs"
+  DB_UTILISATEUR: "echecs"
+  # Durées
+  EXPIRATION_PARTIE: "10m"
+  EXPIRATION_INVITATION: "2m"
+  EXPIRATION_SESSION: "30s"
+  INTERVALLE_VERIFICATION: "1m"
+  DUREE_ACCES: "15m"
+  DUREE_REFRESH: "168h"
+  # Origines autorisées (séparées par des virgules ; le client se connecte sans en-tête Origin)
+  ORIGINES_AUTORISEES: ""
+  # Fichiers
+  CLE_PRIVEE_FICHIER: "/secrets/cle/serveur.key"
+  STOCKFISH_CHEMIN: "/usr/local/bin/stockfish"

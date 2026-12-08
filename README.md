@@ -48,6 +48,166 @@ Le serveur lit sa configuration dans l'environnement (ConfigMap et Secrets dans 
 **refuse de démarrer** si `JWT_SECRET`, `JWT_REFRESH_SECRET` ou `RELAIS_SECRET` est absent ou fait
 moins de 32 octets, ou si les deux clés JWT sont identiques.
 
+## Déploiement dans le cluster (Kubernetes de Docker Desktop)
+
+Tout se déploie sans rien compiler à la main : l'image se construit avec le `Dockerfile` et les
+manifestes sont dans `k8s/` (espace de noms `echecs`).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\installer-cluster.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\generer-cles.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\creer-secrets.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deployer.ps1
+```
+
+1. `installer-cluster.ps1` : metrics-server v0.9.1 (avec `--kubelet-insecure-tls`, nécessaire sur un
+   cluster local dont les kubelets ont des certificats auto-signés) et Envoy Gateway v1.10.0.
+2. `generer-cles.ps1` : clés et secrets dans `dev/` (voir plus haut).
+3. `creer-secrets.ps1` : les Secrets (voir ci-dessous).
+4. `deployer.ps1` : `docker build -t tp2echecs/serveur:1.0.0 .`, puis `kubectl apply -f k8s`,
+   attente de la base et du serveur.
+
+Le client se connecte ensuite à `127.0.0.1` : UDP 8081 (Service `LoadBalancer`) et HTTPS 443
+(Gateway). `scripts\dev-config-client.ps1 -Cluster` écrit les configurations `dev/client-a-cluster.json`
+et `dev/client-b-cluster.json` :
+
+```powershell
+bin\client.exe dev\client-a-cluster.json
+```
+
+### Secrets
+
+Aucun secret ne figure dans un manifeste commité. `scripts\creer-secrets.ps1` exécute :
+
+```powershell
+kubectl -n echecs create secret generic serveur-secrets --from-env-file=dev\secrets.env
+kubectl -n echecs create secret generic serveur-cle --from-file=serveur.key=dev\serveur.key
+kubectl -n echecs create secret tls gateway-tls --cert=dev\gateway.crt --key=dev\gateway.key
+```
+
+| Secret | Contenu | Utilisation |
+| --- | --- | --- |
+| `serveur-secrets` | `JWT_SECRET`, `JWT_REFRESH_SECRET`, `RELAIS_SECRET`, `DB_PASSWORD` | variables d'environnement du serveur ; `DB_PASSWORD` aussi pour MariaDB |
+| `serveur-cle` | clé privée ECDSA P-256 (la même dans tous les pods) | fichier monté en lecture seule (`/secrets/cle`, mode 0440) |
+| `gateway-tls` | certificat auto-signé (SAN `127.0.0.1`) et sa clé | terminaison TLS de la Gateway |
+
+### Manifestes
+
+| Fichier | Contenu |
+| --- | --- |
+| `00-namespace.yaml` | espace de noms `echecs` |
+| `10-configmap.yaml` | ports, durées (partie 10 min, invitation 2 min, session 30 s), origines autorisées, adresse de la base, chemins |
+| `20-bd.yaml` | MariaDB 11.4.14 : `StatefulSet` d'un pod, Service headless `bd`, volume persistant de 1 Gi, sondes `healthcheck.sh` |
+| `30-serveur.yaml` | `Deployment` sans `replicas`, `requests`/`limits`, `readinessProbe` `/readyz`, `livenessProbe` `/healthz` ; Services `serveur-udp` (`LoadBalancer`, UDP 8081 seulement, sans `sessionAffinity`), `serveur-interne` (headless, UDP 9000) et `serveur-api` (`ClusterIP` 8080) |
+| `40-gateway.yaml` | `GatewayClass` Envoy, `Gateway` (HTTPS 443 sans `hostname`, TLS terminé avec `gateway-tls`), `HTTPRoute` vers `serveur-api:8080` |
+| `50-hpa.yaml` | HPA (voir ci-dessous) |
+| `60-networkpolicy.yaml` | NetworkPolicy (voir ci-dessous) |
+
+Le conteneur du serveur tourne en utilisateur 65532 (`runAsNonRoot`), système de fichiers en lecture
+seule, sans privilèges (`capabilities: drop ALL`, `allowPrivilegeEscalation: false`), sans jeton de
+compte de service. Deux pods qui démarrent ensemble créent les tables avec `CREATE TABLE IF NOT EXISTS` :
+l'opération peut se faire deux fois sans erreur.
+
+### Image
+
+`Dockerfile` en trois étapes : compilation du serveur (`golang:1.27.0-alpine3.23`, binaire statique),
+compilation de **Stockfish 19** depuis ses sources (`alpine:3.23`, binaire statique,
+`ARCH=x86-64-sse41-popcnt` pour tourner sur tout processeur x86-64 récent), puis image d'exécution
+`gcr.io/distroless/static-debian12:nonroot`, épinglée par empreinte : ni shell, ni gestionnaire de
+paquets, ni secret (le `.dockerignore` exclut `dev/`, les clés et les `.env`).
+
+| Couche | Taille |
+| --- | --- |
+| Stockfish 19 (réseaux NNUE intégrés au binaire) | 101 Mo |
+| Serveur Go (`-trimpath -ldflags="-s -w"`) | 8,8 Mo |
+| Base distroless | environ 2 Mo |
+| **Image** | **environ 112 Mo décompressée, 84 Mo compressée** |
+
+Presque toute la taille vient des réseaux de neurones de Stockfish, indispensables à son évaluation.
+
+### HPA : justification
+
+* **Minimum 2** : exigé, et le relais n'a d'intérêt qu'à plusieurs pods ; la perte d'un pod ne coupe
+  pas le service.
+* **Maximum 6** : le cluster local n'a qu'un nœud ; au-delà, les pods se disputent les mêmes cœurs
+  et la base devient le goulot.
+* **Cible 60 % du CPU demandé (200m)** : la charge vient presque toute de Stockfish (500 ms de calcul
+  par coup, un processus par pod, appels sérialisés). Une cible basse ajoute des pods avant que la
+  file d'attente devant Stockfish ne dépasse les renvois du client (1 s, trois essais).
+* `behavior` : montée rapide (2 pods toutes les 30 s, sans fenêtre de stabilisation), descente
+  prudente (fenêtre de 2 minutes, puis 1 pod par minute) pour ne pas retirer un pod à chaque creux.
+
+Un pod qu'on ajoute ne reçoit que de **nouveaux** flux UDP : le Service garde un client sur son pod
+tant que son socket reste actif. Les clients d'un pod saturé perdent leur session (aucune réponse
+après trois renvois), en rouvrent une sur un nouveau socket, que le Service peut envoyer sur un autre
+pod, et reprennent leur partie (action 7).
+
+### Génération de charge
+
+`cmd/charge` ouvre N sessions (API HTTPS puis poignée de main UDP) et joue sans arrêt des parties en
+solitaire contre Stockfish au niveau expert. Il choisit ses coups parmi les coups possibles renvoyés
+par le serveur (action 1) et ne connaît pas les règles. Il reprend sa partie après une session perdue.
+Les comptes sont gardés dans `dev/charge-comptes.json` : l'API limite les inscriptions à 20 par heure
+et par adresse.
+
+```powershell
+go build -o bin\charge.exe .\cmd\charge
+```
+
+```powershell
+bin\charge.exe -config dev\client-a-cluster.json -sessions 20 -duree 4m
+```
+
+Résultat observé (20 sessions) :
+
+| Heure | CPU moyen (cible 60 %) | Pods | Charge |
+| --- | --- | --- | --- |
+| 14:08:49 | 0 % | 2 | démarrage, 15 sessions |
+| 14:09:10 | 360 % | 2 | 16 sessions, 76 coups |
+| 14:09:30 | 497 % | **4** | 17 sessions, 229 coups |
+| 14:09:50 | 499 % | **6** | 17 sessions, 426 coups (environ 10 coups/s) |
+
+Après la charge, le HPA retire un pod par minute une fois la fenêtre de 2 minutes passée :
+6 → 5 → 4 → 3 → 2 en environ 5 minutes (relevé d'un premier essai : 14:03 fin de la charge, 14:08:21 retour à 2 pods).
+
+```powershell
+kubectl -n echecs get hpa serveur -w
+```
+
+### NetworkPolicy et son test
+
+`60-networkpolicy.yaml` : la base (TCP 3306) et le relais (UDP 9000) n'acceptent que les pods
+étiquetés `app=serveur` ; l'UDP 8081 (clients) et l'API 8080 (Envoy, sondes) restent ouverts.
+
+Le réseau du cluster de Docker Desktop (kindnet) applique bien les NetworkPolicy. Pour le vérifier :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\tester-networkpolicy.ps1
+```
+
+Le script lance deux pods `busybox` qui attendent 5 s avant d'envoyer, le temps que kindnet prenne
+en compte le pod neuf :
+
+| Depuis | Vers | Attendu | Observé |
+| --- | --- | --- | --- |
+| pod sans étiquette | `bd:3306` (TCP) | refusé | `nc: bd (10.244.0.13:3306): Connection timed out` |
+| pod sans étiquette | pod serveur, UDP 9000 | refusé | rien dans le journal du serveur |
+| pod sans étiquette | pod serveur, UDP 8081 (témoin) | accepté | `message rejeté … raison="aucune session pour cette adresse"` |
+| pod étiqueté `app=serveur` | `bd:3306` | accepté | `bd (10.244.0.13:3306) open` |
+| pod étiqueté `app=serveur` | pod serveur, UDP 9000 | accepté | `relais : message rejeté … erreur="relais : HMAC invalide"` |
+
+Contre-épreuve : sans la politique `serveur-entrees`, le datagramme du pod sans étiquette atteint le
+relais (`HMAC invalide` dans le journal), ce qui montre que c'est bien la politique qui le bloquait.
+
 ## API HTTP : choix de sécurité
 
 * **Mots de passe** : bcrypt, coût 12, sel automatique ; jamais journalisés. 10 caractères minimum,

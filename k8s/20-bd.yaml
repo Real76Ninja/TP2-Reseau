@@ -1,0 +1,81 @@
+# MariaDB : StatefulSet d'un pod, Service headless, volume persistant.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bd
+  namespace: echecs
+spec:
+  clusterIP: None
+  selector:
+    app: bd
+  ports:
+    - name: mariadb
+      port: 3306
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: bd
+  namespace: echecs
+spec:
+  serviceName: bd
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bd
+  template:
+    metadata:
+      labels:
+        app: bd
+    spec:
+      securityContext:
+        runAsUser: 999      # utilisateur mysql de l'image
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: mariadb
+          image: mariadb:11.4.14
+          ports:
+            - containerPort: 3306
+              name: mariadb
+          env:
+            - name: MARIADB_DATABASE
+              value: echecs
+            - name: MARIADB_USER
+              value: echecs
+            - name: MARIADB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: serveur-secrets
+                  key: DB_PASSWORD
+            - name: MARIADB_RANDOM_ROOT_PASSWORD
+              value: "1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect"]
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: donnees
+              mountPath: /var/lib/mysql
+  volumeClaimTemplates:
+    - metadata:
+        name: donnees
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

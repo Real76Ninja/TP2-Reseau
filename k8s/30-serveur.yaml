@@ -1,0 +1,126 @@
+# Serveur : Deployment sans « replicas » (le HPA s'en charge) et ses trois Services.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: serveur
+  namespace: echecs
+spec:
+  selector:
+    matchLabels:
+      app: serveur
+  template:
+    metadata:
+      labels:
+        app: serveur
+    spec:
+      terminationGracePeriodSeconds: 15
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532        # le Secret monté (0440) appartient au groupe du serveur
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: serveur
+          image: tp2echecs/serveur:1.0.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: serveur-config
+            - secretRef:
+                name: serveur-secrets   # JWT_SECRET, JWT_REFRESH_SECRET, RELAIS_SECRET, DB_PASSWORD
+          ports:
+            - name: api
+              containerPort: 8080
+              protocol: TCP
+            - name: udp
+              containerPort: 8081
+              protocol: UDP
+            - name: relais
+              containerPort: 9000
+              protocol: UDP
+          resources:
+            requests:
+              cpu: 200m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: api
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: api
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: cle
+              mountPath: /secrets/cle
+              readOnly: true
+      volumes:
+        - name: cle
+          secret:
+            secretName: serveur-cle   # clé privée ECDSA, la même dans tous les pods
+            defaultMode: 0440
+---
+# Clients : UDP seulement, sans sessionAffinity (le socket unique du client et le Ping gardent le flux).
+apiVersion: v1
+kind: Service
+metadata:
+  name: serveur-udp
+  namespace: echecs
+spec:
+  type: LoadBalancer
+  selector:
+    app: serveur
+  ports:
+    - name: udp
+      port: 8081
+      targetPort: udp
+      protocol: UDP
+---
+# Relais entre pods : headless, le DNS renvoie l'adresse de chaque pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: serveur-interne
+  namespace: echecs
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app: serveur
+  ports:
+    - name: relais
+      port: 9000
+      targetPort: relais
+      protocol: UDP
+---
+# API, référencée par la HTTPRoute de la Gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: serveur-api
+  namespace: echecs
+spec:
+  type: ClusterIP
+  selector:
+    app: serveur
+  ports:
+    - name: http
+      port: 8080
+      targetPort: api
+      protocol: TCP

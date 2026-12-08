@@ -1,0 +1,45 @@
+# Seuls les pods du serveur joignent la base (3306) et le relais (UDP 9000).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bd-depuis-serveur
+  namespace: echecs
+spec:
+  podSelector:
+    matchLabels:
+      app: bd
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: serveur
+      ports:
+        - port: 3306
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: serveur-entrees
+  namespace: echecs
+spec:
+  podSelector:
+    matchLabels:
+      app: serveur
+  policyTypes: ["Ingress"]
+  ingress:
+    # Relais : les autres pods du serveur seulement.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: serveur
+      ports:
+        - port: 9000
+          protocol: UDP
+    # Clients (LoadBalancer UDP), Envoy (API) et kubelet (sondes) : de partout.
+    - ports:
+        - port: 8081
+          protocol: UDP
+        - port: 8080
+          protocol: TCP
