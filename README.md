@@ -10,11 +10,13 @@ L'énoncé complet est dans [2.md](2.md).
 | `cmd/serveur` | Serveur : API HTTP, sessions UDP, jeu (Stockfish), relais entre pods |
 | `cmd/client` | Client : API HTTPS, session UDP, WebSocket locale pour l'interface |
 | `cmd/charge` | Générateur de charge (HPA) |
-| `internal/protocole` | Format TLV des messages UDP, partagé client/serveur |
-| `internal/chiffrement` | X25519, ECDSA, dérivation des clés, AES-GCM, HMAC |
-| `interface/` | Projet Avalonia (C#) |
-| `k8s/` | Manifestes Kubernetes |
-| `scripts/` | Scripts utilitaires |
+| `internal/protocole` | Format TLV des messages UDP, codec chiffré, validation ; partagé client/serveur |
+| `internal/chiffrement` | X25519, signature ECDSA, dérivation des clés, AES-256-GCM, HMAC-SHA256 |
+| `internal/serveur/…` | `api` (HTTP, JWT, limites), `jetons`, `udp` (sessions), `jeu` (parties), `regles` (fins de partie), `stockfish` (UCI), `relais` (entre pods), `bd` (MariaDB), `config` |
+| `internal/client/…` | `api` (HTTPS), `session` (UDP), `pont` (traduction JSON ↔ UDP), `ws` (WebSocket locale), `config` |
+| `interface/` | Projet Avalonia (`EchecsInterface`) et ses tests (`EchecsInterface.Tests`) |
+| `k8s/`, `Dockerfile` | Déploiement |
+| `scripts/` | Scripts PowerShell (clés, base de dev, serveur de dev, cluster, Secrets, tests) |
 
 ## Clés et secrets de développement
 
@@ -47,6 +49,58 @@ Dans le cluster, la même image sert l'API en HTTP sur 8080 derrière la Gateway
 Le serveur lit sa configuration dans l'environnement (ConfigMap et Secrets dans le cluster) et
 **refuse de démarrer** si `JWT_SECRET`, `JWT_REFRESH_SECRET` ou `RELAIS_SECRET` est absent ou fait
 moins de 32 octets, ou si les deux clés JWT sont identiques.
+
+### Jouer en développement : deux clients et deux interfaces
+
+```powershell
+go build -o bin\client.exe .\cmd\client
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev-config-client.ps1
+```
+
+```powershell
+bin\client.exe dev\client-a.json
+```
+
+```powershell
+dotnet run --project interface\EchecsInterface -- dev\client-a.json
+```
+
+`dev-config-client.ps1` écrit `dev/client-a.json` et `dev/client-b.json` (WebSocket 9101 et 9102,
+fichiers de jeton et noms d'utilisateur distincts) ; refaire les deux dernières commandes avec
+`client-b.json` pour le second joueur. Avec `-Cluster`, il écrit les variantes `*-cluster.json`
+(UDP 8081, HTTPS 443).
+
+### Configuration du client
+
+Le chemin du fichier JSON se passe en argument au client (`client.exemple.json` en donne la forme) :
+
+| Champ | Rôle |
+| --- | --- |
+| `serveur`, `port_udp`, `port_https` | adresse du serveur (`127.0.0.1`, 8081 et 443 dans le cluster) |
+| `cle_publique_serveur` | clé publique ECDSA (PEM) qui vérifie la signature de la poignée de main |
+| `certificat_gateway` | certificat auto-signé (PEM) de la Gateway, seule racine acceptée pour le TLS |
+| `port_websocket`, `fichier_jeton`, `origines_autorisees` | WebSocket locale (`127.0.0.1` seulement), fichier du jeton local (0600, relatif au fichier de configuration), origines acceptées si un en-tête `Origin` est présent |
+| `utilisateur` | nom d'utilisateur, enregistré par le client après l'inscription |
+
+## Protocole UDP et chiffrement
+
+* **Format** : `[type 1][longueur 2, gros-boutiste][contenu][hachage 32]`, 1400 octets au plus ; le
+  contenu est une suite d'étiquettes (TLV) triées. Les `Hello` circulent en clair avec un SHA-256 ;
+  les autres messages portent `nonce 12 ‖ AES-256-GCM(contenu)` et un HMAC-SHA256 sur l'en-tête et
+  le contenu, vérifié (`hmac.Equal`) **avant** le déchiffrement.
+* **Poignée de main** : clés éphémères X25519 ; le serveur signe `SHA-256(pubClient ‖ pubServeur)`
+  avec sa clé ECDSA P-256, que le client vérifie avec la clé publique de sa configuration.
+  Clés de session : `SHA-256(secret ‖ "enc")` et `SHA-256(secret ‖ "mac")`.
+* **Séquence** : chaque requête porte un numéro croissant. Le client renvoie après 1 s (même numéro,
+  nouveau nonce) et considère la session perdue après 3 essais ; le serveur qui reçoit de nouveau le
+  dernier numéro renvoie sa dernière réponse sans retraiter la requête.
+* **Rejet silencieux** (journalisé) : taille, hachage, HMAC, déchiffrement, sens du type, champ
+  obligatoire manquant, numéro déjà vu, adresse sans session.
+* **Ping** toutes les 5 s ; le `Pong` donne les demi-coups joués, ce qui permet au client de se
+  resynchroniser (action 7). Une session sans message pendant 30 s est fermée et sa partie suspendue.
 
 ## Interface Avalonia
 
@@ -333,5 +387,27 @@ est relancé.
 Le mat a priorité sur la règle des 50 coups. Les nulles par 50 coups et par répétition sont appliquées
 automatiquement (simplification de l'énoncé).
 
-*(Sections à compléter : lancement dans le cluster, création des Secrets,
-coups possibles et fins de partie, taille de l'image, HPA, test de la NetworkPolicy.)*
+## Tests
+
+```powershell
+go test ./...
+```
+
+```powershell
+dotnet run --project interface\EchecsInterface.Tests
+```
+
+| Paquet | Ce qui est vérifié |
+| --- | --- |
+| `protocole` | **jeu d'essai** de l'énoncé (HelloRequest de 70 octets), hachage corrompu, aller-retour chiffré, nouveau nonce au renvoi, **HMAC vérifié avant le déchiffrement**, sens, tailles, champs obligatoires |
+| `chiffrement` | échange X25519, dérivation imposée, **signature** de la poignée de main, clés OpenSSL, AES-GCM, HMAC |
+| `serveur/udp` | poignée de main et signature vérifiée par le client, **séquence et renvois** (serveur et client, avec un mandataire qui perd des datagrammes), rejets silencieux, événements, statut, session remplacée, fermeture après 30 s |
+| `serveur/api`, `serveur/jetons` | **middleware JWT**, algorithme imposé, expiration, révocation (logout), refresh, limites et délais, sondes |
+| `serveur/regles` | **matériel insuffisant** (chaque ligne du tableau), évaluation des fins de partie |
+| `serveur/stockfish`, `serveur/jeu` | coups légaux, échec, coup de Stockfish ; parties complètes sur MariaDB et Stockfish réels : solitaire, mat du sot, nulle, répétition, suspension et reprise, invitations et expirations |
+| `serveur/relais` | HMAC, horodatage, rejeu, deux relais qui échangent dans l'ordre |
+| `client/ws` | jeton local (1008 sinon), `Origin`, écoute sur `127.0.0.1` seulement, ping, fichier 0600 |
+| `interface` | voir la section Interface Avalonia |
+
+Les tests de `jeu` et `stockfish` ont besoin de MariaDB (`scripts\dev-bd.ps1`) et de Stockfish ; sans
+eux, ils sont sautés. `go test -race ./...` passe aussi.
