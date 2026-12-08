@@ -11,7 +11,7 @@ L'énoncé complet est dans [2.md](2.md).
 | `cmd/client` | Client : API HTTPS, session UDP, WebSocket locale pour l'interface |
 | `cmd/charge` | Générateur de charge (HPA) |
 | `internal/protocole` | Format TLV des messages UDP, partagé client/serveur |
-| `internal/crypto` | X25519, ECDSA, dérivation des clés, AES-GCM, HMAC |
+| `internal/chiffrement` | X25519, ECDSA, dérivation des clés, AES-GCM, HMAC |
 | `interface/` | Projet Avalonia (C#) |
 | `k8s/` | Manifestes Kubernetes |
 | `scripts/` | Scripts utilitaires |
