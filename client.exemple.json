@@ -1,0 +1,11 @@
+{
+  "serveur": "127.0.0.1",
+  "port_udp": 8081,
+  "port_https": 443,
+  "cle_publique_serveur": "-----BEGIN PUBLIC KEY-----\n(contenu de dev/serveur.pub)\n-----END PUBLIC KEY-----\n",
+  "certificat_gateway": "-----BEGIN CERTIFICATE-----\n(contenu de dev/gateway.crt)\n-----END CERTIFICATE-----\n",
+  "port_websocket": 9101,
+  "fichier_jeton": "jeton-a.txt",
+  "origines_autorisees": [],
+  "utilisateur": ""
+}

@@ -25,4 +25,6 @@ if (-not $env:STOCKFISH_CHEMIN) {
 }
 
 Push-Location $racine
-try { go run ./cmd/serveur } finally { Pop-Location }
+try {
+    if ($env:SERVEUR_EXE) { & $env:SERVEUR_EXE } else { go run ./cmd/serveur }
+} finally { Pop-Location }
