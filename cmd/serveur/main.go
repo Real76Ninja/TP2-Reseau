@@ -1,8 +1,103 @@
-// Commande serveur du TP2 (échecs en réseau).
+// Commande serveur : API HTTP (port 8080 dans le cluster, HTTPS en développement),
+// sessions UDP (port 8081), relais entre pods (port 9000) et règles du jeu avec Stockfish.
 package main
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"tp2echecs/internal/serveur/api"
+	"tp2echecs/internal/serveur/bd"
+	"tp2echecs/internal/serveur/config"
+	"tp2echecs/internal/serveur/jetons"
+)
 
 func main() {
-	fmt.Println("serveur : à implémenter")
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	if err := executer(); err != nil {
+		slog.Error("arrêt du serveur", "erreur", err)
+		os.Exit(1)
+	}
+}
+
+func executer() error {
+	cfg, err := config.Charger()
+	if err != nil {
+		return fmt.Errorf("configuration : %w", err) // refuse de démarrer sans secrets valides
+	}
+
+	ctx, arreter := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer arreter()
+
+	base, err := bd.Ouvrir(ctx, cfg.DSN(), 2*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer base.Fermer()
+	if err := base.CreerSchema(ctx); err != nil {
+		return err
+	}
+
+	emetteur, err := jetons.NouvelEmetteur(cfg.JWTSecret, cfg.JWTRefreshSecret, cfg.DureeAcces, cfg.DureeRefresh, base)
+	if err != nil {
+		return err
+	}
+
+	a := api.Nouvelle(api.Options{
+		Depot:          base,
+		Jetons:         emetteur,
+		ConfianceProxy: cfg.ConfianceProxy,
+		DureeSession:   cfg.ExpirationSession,
+		UDPPret:        func() bool { return false }, // branché sur le serveur UDP à la phase 3
+	})
+	srv := api.NouveauServeurHTTP(fmt.Sprintf(":%d", cfg.PortAPI), a.Routes(), cfg.TLS)
+
+	go nettoyerPeriodiquement(ctx, base)
+
+	erreurs := make(chan error, 1)
+	go func() {
+		slog.Info("API à l'écoute", "port", cfg.PortAPI, "tls", cfg.TLS, "pod", cfg.NomPod)
+		var err error
+		if cfg.TLS {
+			err = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSCle)
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			erreurs <- err
+		}
+	}()
+
+	select {
+	case err := <-erreurs:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("arrêt demandé")
+	ctxArret, annuler := context.WithTimeout(context.Background(), 10*time.Second)
+	defer annuler()
+	return srv.Shutdown(ctxArret)
+}
+
+// nettoyerPeriodiquement supprime les révocations, essais et compteurs périmés.
+func nettoyerPeriodiquement(ctx context.Context, base *bd.BD) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := base.Nettoyer(ctx); err != nil {
+				slog.Warn("nettoyage", "erreur", err)
+			}
+		}
+	}
 }
