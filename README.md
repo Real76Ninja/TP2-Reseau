@@ -48,6 +48,50 @@ Le serveur lit sa configuration dans l'environnement (ConfigMap et Secrets dans 
 **refuse de démarrer** si `JWT_SECRET`, `JWT_REFRESH_SECRET` ou `RELAIS_SECRET` est absent ou fait
 moins de 32 octets, ou si les deux clés JWT sont identiques.
 
+## Interface Avalonia
+
+![Partie contre Stockfish](docs/interface.png)
+
+Interface **mince** (`interface/EchecsInterface`, .NET 10, Avalonia 12, MVVM avec CommunityToolkit.Mvvm) :
+elle ne parle qu'à la WebSocket du client Go (`System.Net.WebSockets.ClientWebSocket`) et ne contient
+aucune règle du jeu. Elle reçoit en argument le fichier de configuration du client, où elle lit le
+port de la WebSocket et le fichier de jeton local (premier message envoyé).
+
+```powershell
+dotnet run --project interface\EchecsInterface -- dev\client-a.json
+```
+
+* inscription (mot de passe seulement, puis affichage du nom généré) et connexion ;
+* état de la connexion avec le serveur ; une interface rouverte alors que le client a toujours sa
+  session arrive directement au jeu, et le client lui renvoie la partie en cours (« etat ») ;
+* liste des joueurs connectés avec « Inviter », invitations reçues (Accepter / Refuser) ;
+* plateau construit depuis la FEN reçue, tour et état de la partie, adversaire, historique des coups ;
+* clic sur une pièce : coups possibles demandés au serveur (action 1) et marqués ; clic sur la case
+  d'arrivée : coup envoyé et montré tout de suite, **remis à sa case de départ** si le serveur le refuse ;
+* promotion : fenêtre modale qui demande la pièce (dame, tour, fou, cavalier), ajoutée au coup (`e7e8q`) ;
+* menu Statut : actif ↔ inactif (inactif sauvegarde la partie en cours) ;
+* proposer la nulle (et accepter / refuser celle de l'adversaire), abandonner, sauvegarder ;
+* parties sauvegardées avec « Reprendre », désactivé quand l'adversaire n'est pas connecté.
+
+L'interface se fie au `code` des `resultat`, jamais au texte de `message`.
+
+Types WebSocket ajoutés à ceux de l'énoncé (du client vers l'interface) : `invitation_refusee`
+(événement 2 : invitation refusée ou expirée) et `nulle_refusee` (événement 6). La demande `etat`
+reçoit en réponse un `debut` complété de `etat`, `demi_coups` et `dernier_coup`, suivi de `fin` ou
+`suspendue` s'il y a lieu.
+
+**Tests** (`interface/EchecsInterface.Tests`, Avalonia Headless et xunit v3 : la vraie fenêtre est
+rendue sans écran) : construction depuis la FEN, orientation pour les noirs, coup refusé remis en
+place, fenêtre de promotion, numérotation de l'historique, invitations, fin de partie.
+
+```powershell
+dotnet run --project interface\EchecsInterface.Tests
+```
+
+Avec `ECHECS_CONFIG_CLIENT` (configuration d'un client lancé) et `ECHECS_MDP`, un essai de plus joue
+une vraie partie contre Stockfish par le client Go (`ECHECS_INSCRIRE=1` crée d'abord le compte,
+`ECHECS_CAPTURES` enregistre des captures).
+
 ## Déploiement dans le cluster (Kubernetes de Docker Desktop)
 
 Tout se déploie sans rien compiler à la main : l'image se construit avec le `Dockerfile` et les

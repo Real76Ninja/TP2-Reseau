@@ -46,8 +46,9 @@ public partial class CaseVM : ObservableObject
     [NotifyPropertyChangedFor(nameof(Fond))]
     public partial bool Dernier { get; set; }
 
-    /// <summary>Étiquette de la colonne ou de la rangée affichée dans le coin (vide sinon).</summary>
-    public string Etiquette { get; set; } = "";
+    /// <summary>Numéro de rangée (cases de la colonne de gauche) et lettre de colonne (rangée du bas).</summary>
+    public string EtiquetteRangee { get; set; } = "";
+    public string EtiquetteColonne { get; set; } = "";
 
     public string Symbole => Piece switch
     {

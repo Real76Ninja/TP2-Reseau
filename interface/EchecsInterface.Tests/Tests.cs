@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using Avalonia;
@@ -100,6 +100,80 @@ public class InterfaceSansReseau
         Assert.False(vm.EnCours);
         Assert.Equal("Échec et mat : les noirs gagnent", vm.TexteTour);
     }
+    [AvaloniaFact]
+    public void HistoriqueNumeroteDepuisLaFen()
+    {
+        var vm = new MainViewModel(null, "essai");
+        vm.SolitaireCommand.Execute(null);
+        Recevoir(vm, $$"""{"type":"debut","partie":"{{Partie}}","couleur":"blancs","position":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}""");
+        Assert.Equal("Stockfish", vm.Adversaire);
+        // Comme le pont en solitaire : le coup du joueur arrive avec la position d'après Stockfish.
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"moi","coup":"e2e4","etat":"en_cours","position":"rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"}""");
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"stockfish","coup":"c7c5","etat":"en_cours","position":"rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"}""");
+        Assert.Equal(new[] { "1. e2e4  (vous)", "1… c7c5  (Stockfish)" }, vm.Historique);
+        // « etat » sur la même partie (reconnexion) : l'historique reste.
+        Recevoir(vm, $$"""{"type":"debut","partie":"{{Partie}}","couleur":"blancs","position":"rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2","etat":"en_cours","demi_coups":2}""");
+        Assert.Equal(2, vm.Historique.Count);
+        Assert.Equal("Contre Stockfish · vous jouez les blancs", vm.TexteAdversaire);
+    }
+
+    [AvaloniaFact]
+    public void HistoriqueAvecLesNoirsContreStockfish()
+    {
+        var vm = new MainViewModel(null, "essai");
+        vm.SolitaireCommand.Execute(null);
+        // Le pont envoie « debut » avec la position d'après le premier coup de Stockfish, puis ce coup.
+        Recevoir(vm, $$"""{"type":"debut","partie":"{{Partie}}","couleur":"noirs","position":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"}""");
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"stockfish","coup":"e2e4","etat":"en_cours","position":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"}""");
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"moi","coup":"e7e5","etat":"en_cours","position":"rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"}""");
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"stockfish","coup":"g1f3","etat":"en_cours","position":"rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"}""");
+        Assert.Equal(new[] { "1. e2e4  (Stockfish)", "1… e7e5  (vous)", "2. g1f3  (Stockfish)" }, vm.Historique);
+    }
+
+    [AvaloniaFact]
+    public void NomDeLAdversaireDepuisLInvitation()
+    {
+        var vm = new MainViewModel(null, "essai");
+        Recevoir(vm, $$$"""{"type":"invitation","partie":"{{{Partie}}}","adversaire":{"uuid":"x","utilisateur":"fou-agile-42"}}""");
+        vm.Invitations[0].Accepter.Execute(null);
+        Recevoir(vm, $$"""{"type":"debut","partie":"{{Partie}}","couleur":"noirs","position":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}""");
+        Assert.Equal("fou-agile-42", vm.Adversaire);
+        Recevoir(vm, $$"""{"type":"coup","partie":"{{Partie}}","joueur":"adversaire","coup":"d2d4","etat":"en_cours","position":"rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1"}""");
+        Assert.Equal("1. d2d4  (fou-agile-42)", vm.Historique[0]);
+    }
+
+    [AvaloniaFact]
+    public void InterfaceRouverteDejaIdentifiee()
+    {
+        var vm = new MainViewModel(null, "essai");
+        Assert.False(vm.Authentifie);
+        Recevoir(vm, """{"type":"serveur","connecte":true}""");
+        Assert.True(vm.Authentifie); // le client Go a toujours sa session : pas d'écran de connexion
+    }
+
+    [AvaloniaFact]
+    public void FenetreDePromotion()
+    {
+        var vm = new MainViewModel(null, "essai");
+        var f = new MainWindow { DataContext = vm };
+        f.Show();
+        Recevoir(vm, $$"""{"type":"debut","partie":"{{Partie}}","couleur":"noirs","position":"4k3/8/8/8/8/8/3p4/K7 b - - 0 1"}""");
+        Case(vm, "d2").Cliquer.Execute(null);
+        Recevoir(vm, $$"""{"type":"coups_possibles","partie":"{{Partie}}","coups":["d2d1q","d2d1r","d2d1b","d2d1n"]}""");
+        Case(vm, "d1").Cliquer.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+
+        var fenetre = Assert.IsType<ChoixPromotion>(Assert.Single(f.OwnedWindows));
+        var cavalier = Avalonia.Controls.ControlExtensions.FindControl<Avalonia.Controls.Button>(fenetre, "cavalier")!;
+        Assert.Equal("♞", ((Avalonia.Controls.TextBlock)cavalier.Content!).Text); // pièces noires
+        cavalier.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Empty(f.OwnedWindows);
+        Assert.False(vm.PromotionVisible);
+        Assert.Equal('p', Case(vm, "d1").Piece); // coup envoyé (affiché en attendant la réponse)
+        f.Close();
+    }
 }
 
 /// <summary>
@@ -146,6 +220,12 @@ public class InterfaceAvecClient
             Capturer(f, "1-connexion");
 
             vm.MotDePasse = mdp;
+            if (Environment.GetEnvironmentVariable("ECHECS_INSCRIRE") == "1")
+            {
+                vm.InscrireCommand.Execute(null);
+                Assert.True(Attendre(() => vm.Message.StartsWith("Compte créé")), "inscription : " + vm.Message);
+                Capturer(f, "0-inscription");
+            }
             vm.ConnecterCommand.Execute(null);
             Assert.True(Attendre(() => vm.Authentifie && vm.ServeurConnecte), "connexion : " + vm.Message);
 

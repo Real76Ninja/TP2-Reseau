@@ -27,6 +27,10 @@
     <Style Selector="Button.case:pointerover /template/ Border#fond">
       <Setter Property="Opacity" Value="0.85" />
     </Style>
+    <Style Selector="ListBox#historique ListBoxItem">
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
   </Window.Styles>
 
   <DockPanel>
@@ -74,7 +78,10 @@
       <!-- Jeu -->
       <Grid IsVisible="{Binding Authentifie}" ColumnDefinitions="Auto,*" Margin="16">
         <StackPanel Grid.Column="0" Spacing="8">
-          <TextBlock Text="{Binding TexteTour}" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding AUnePartie}" />
+          <StackPanel IsVisible="{Binding AUnePartie}">
+            <TextBlock Text="{Binding TexteTour}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding TexteAdversaire}" Opacity="0.7" />
+          </StackPanel>
           <TextBlock Text="Aucune partie : lancez une partie contre Stockfish ou invitez un joueur."
                      IsVisible="{Binding SansPartie}" FontSize="16" />
 
@@ -89,8 +96,10 @@
                 <DataTemplate x:DataType="vm:CaseVM">
                   <Button Classes="case" Background="{Binding Fond}" Command="{Binding Cliquer}">
                     <Panel>
-                      <TextBlock Text="{Binding Etiquette}" FontSize="10" Opacity="0.6" Margin="3,1"
+                      <TextBlock Text="{Binding EtiquetteRangee}" FontSize="11" Opacity="0.6" Margin="3,1"
                                  HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="Black" />
+                      <TextBlock Text="{Binding EtiquetteColonne}" FontSize="11" Opacity="0.6" Margin="3,0"
+                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Foreground="Black" />
                       <TextBlock Text="{Binding Symbole}" FontSize="50" Foreground="Black"
                                  FontFamily="Segoe UI Symbol, DejaVu Sans, Noto Sans Symbols 2"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -102,28 +111,6 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- Choix de la pièce de promotion -->
-            <Border IsVisible="{Binding PromotionVisible}" Background="#E0FFFFFF" CornerRadius="8" Padding="20"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" BoxShadow="0 4 16 0 #60000000">
-              <StackPanel Spacing="10">
-                <TextBlock Text="Promotion : choisissez la pièce" FontWeight="SemiBold" Foreground="Black" HorizontalAlignment="Center" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="q" ToolTip.Tip="Dame">
-                    <TextBlock Text="♛" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
-                  </Button>
-                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="r" ToolTip.Tip="Tour">
-                    <TextBlock Text="♜" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
-                  </Button>
-                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="b" ToolTip.Tip="Fou">
-                    <TextBlock Text="♝" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
-                  </Button>
-                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="n" ToolTip.Tip="Cavalier">
-                    <TextBlock Text="♞" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
-                  </Button>
-                </StackPanel>
-                <Button Content="Annuler" Command="{Binding PromouvoirCommand}" CommandParameter="annuler" HorizontalAlignment="Center" />
-              </StackPanel>
-            </Border>
           </Panel>
 
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding AUnePartie}">
@@ -144,7 +131,13 @@
         <!-- Colonne de droite : solitaire, invitations, joueurs, parties sauvegardées -->
         <ScrollViewer Grid.Column="1" Margin="20,0,0,0">
           <StackPanel Spacing="4">
-            <TextBlock Classes="titre" Text="Contre Stockfish" Margin="0,0,0,4" />
+            <StackPanel IsVisible="{Binding AUnePartie}">
+              <TextBlock Classes="titre" Text="Coups joués" Margin="0,0,0,4" />
+              <Border BorderBrush="#30000000" BorderThickness="1" CornerRadius="4" Height="150">
+                <ListBox ItemsSource="{Binding Historique}" Name="historique" FontFamily="Consolas, monospace" FontSize="13" />
+              </Border>
+            </StackPanel>
+            <TextBlock Classes="titre" Text="Contre Stockfish" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <ComboBox ItemsSource="{Binding Niveaux}" SelectedItem="{Binding NiveauChoisi}" Width="140" />
               <Button Content="Nouvelle partie" Command="{Binding SolitaireCommand}" />

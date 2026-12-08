@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="EchecsInterface.Views.ChoixPromotion"
+        Title="Promotion"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Text="Choisissez la pièce de la promotion" FontWeight="SemiBold" HorizontalAlignment="Center" />
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+      <Button Name="dame" Tag="q" ToolTip.Tip="Dame" Click="Choisir" />
+      <Button Name="tour" Tag="r" ToolTip.Tip="Tour" Click="Choisir" />
+      <Button Name="fou" Tag="b" ToolTip.Tip="Fou" Click="Choisir" />
+      <Button Name="cavalier" Tag="n" ToolTip.Tip="Cavalier" Click="Choisir" />
+    </StackPanel>
+    <Button Content="Annuler" HorizontalAlignment="Center" Click="Annuler" />
+  </StackPanel>
+</Window>
