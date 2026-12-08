@@ -1,0 +1,202 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:EchecsInterface.ViewModels"
+        x:Class="EchecsInterface.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="1040" Height="760" MinWidth="900" MinHeight="680"
+        Title="Échecs en réseau">
+
+  <Window.Styles>
+    <Style Selector="TextBlock.titre">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,10,0,4" />
+    </Style>
+    <Style Selector="Button.case">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="fond" Background="{TemplateBinding Background}">
+            <ContentPresenter Content="{TemplateBinding Content}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.case:pointerover /template/ Border#fond">
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <!-- Menu et état de la connexion -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+      <Menu Grid.Column="0">
+        <MenuItem Header="_Statut" IsEnabled="{Binding Authentifie}">
+          <MenuItem Header="{Binding TexteStatut}" Command="{Binding BasculerStatutCommand}" />
+        </MenuItem>
+        <MenuItem Header="_Parties" IsEnabled="{Binding Authentifie}">
+          <MenuItem Header="Rafraîchir les listes" Command="{Binding RafraichirListesCommand}" />
+        </MenuItem>
+      </Menu>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" Margin="12,0" VerticalAlignment="Center">
+        <TextBlock Text="{Binding Utilisateur}" IsVisible="{Binding Authentifie}" FontWeight="SemiBold" />
+        <TextBlock Text="Inactif" Foreground="DarkOrange" IsVisible="{Binding !Actif}" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Ellipse Width="10" Height="10" Fill="Green" IsVisible="{Binding ServeurConnecte}" VerticalAlignment="Center" />
+          <Ellipse Width="10" Height="10" Fill="Firebrick" IsVisible="{Binding !ServeurConnecte}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding TexteConnexion}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+
+    <!-- Message d'état -->
+    <Border DockPanel.Dock="Bottom" Padding="12,6" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+    </Border>
+
+    <Panel>
+      <!-- Inscription et connexion -->
+      <StackPanel IsVisible="{Binding PasAuthentifie}" Width="380" Spacing="10"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Text="Échecs en réseau" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding TexteCompte}" TextWrapping="Wrap" HorizontalAlignment="Center" />
+        <TextBox Text="{Binding MotDePasse}" PasswordChar="•" PlaceholderText="Mot de passe (au moins 10 caractères)" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+          <Button Content="Inscription" Command="{Binding InscrireCommand}" />
+          <Button Content="Connexion" Command="{Binding ConnecterCommand}" Classes="accent" IsDefault="True" />
+        </StackPanel>
+        <TextBlock Text="L'inscription génère votre nom d'utilisateur ; le client Go l'enregistre dans sa configuration."
+                   TextWrapping="Wrap" Opacity="0.7" FontSize="12" HorizontalAlignment="Center" TextAlignment="Center" />
+      </StackPanel>
+
+      <!-- Jeu -->
+      <Grid IsVisible="{Binding Authentifie}" ColumnDefinitions="Auto,*" Margin="16">
+        <StackPanel Grid.Column="0" Spacing="8">
+          <TextBlock Text="{Binding TexteTour}" FontSize="18" FontWeight="SemiBold" IsVisible="{Binding AUnePartie}" />
+          <TextBlock Text="Aucune partie : lancez une partie contre Stockfish ou invitez un joueur."
+                     IsVisible="{Binding SansPartie}" FontSize="16" />
+
+          <Panel Width="560" Height="560">
+            <ItemsControl ItemsSource="{Binding Cases}" Opacity="{Binding OpacitePlateau}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Rows="8" Columns="8" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CaseVM">
+                  <Button Classes="case" Background="{Binding Fond}" Command="{Binding Cliquer}">
+                    <Panel>
+                      <TextBlock Text="{Binding Etiquette}" FontSize="10" Opacity="0.6" Margin="3,1"
+                                 HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="Black" />
+                      <TextBlock Text="{Binding Symbole}" FontSize="50" Foreground="Black"
+                                 FontFamily="Segoe UI Symbol, DejaVu Sans, Noto Sans Symbols 2"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Marque}" FontSize="18" Foreground="#4A6B2E" Opacity="0.8"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Panel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Choix de la pièce de promotion -->
+            <Border IsVisible="{Binding PromotionVisible}" Background="#E0FFFFFF" CornerRadius="8" Padding="20"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" BoxShadow="0 4 16 0 #60000000">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Promotion : choisissez la pièce" FontWeight="SemiBold" Foreground="Black" HorizontalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="q" ToolTip.Tip="Dame">
+                    <TextBlock Text="♛" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
+                  </Button>
+                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="r" ToolTip.Tip="Tour">
+                    <TextBlock Text="♜" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
+                  </Button>
+                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="b" ToolTip.Tip="Fou">
+                    <TextBlock Text="♝" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
+                  </Button>
+                  <Button Command="{Binding PromouvoirCommand}" CommandParameter="n" ToolTip.Tip="Cavalier">
+                    <TextBlock Text="♞" FontSize="36" FontFamily="Segoe UI Symbol, DejaVu Sans" />
+                  </Button>
+                </StackPanel>
+                <Button Content="Annuler" Command="{Binding PromouvoirCommand}" CommandParameter="annuler" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </Panel>
+
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding AUnePartie}">
+            <Button Content="Proposer la nulle" Command="{Binding ProposerNulleCommand}" IsEnabled="{Binding EnCours}" />
+            <Button Content="Abandonner" Command="{Binding AbandonnerCommand}" IsEnabled="{Binding EnCours}" />
+            <Button Content="Sauvegarder" Command="{Binding SauvegarderCommand}" IsEnabled="{Binding EnCours}" />
+            <Button Content="Fermer" Command="{Binding FermerPartieCommand}" IsVisible="{Binding Terminee}" />
+          </StackPanel>
+          <Border IsVisible="{Binding NulleProposee}" Background="#30FFA500" CornerRadius="6" Padding="10">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="Votre adversaire propose la nulle." VerticalAlignment="Center" />
+              <Button Content="Accepter" Command="{Binding RepondreNulleCommand}" CommandParameter="accepter" />
+              <Button Content="Refuser" Command="{Binding RepondreNulleCommand}" CommandParameter="refuser" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Colonne de droite : solitaire, invitations, joueurs, parties sauvegardées -->
+        <ScrollViewer Grid.Column="1" Margin="20,0,0,0">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="titre" Text="Contre Stockfish" Margin="0,0,0,4" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ComboBox ItemsSource="{Binding Niveaux}" SelectedItem="{Binding NiveauChoisi}" Width="140" />
+              <Button Content="Nouvelle partie" Command="{Binding SolitaireCommand}" />
+            </StackPanel>
+
+            <TextBlock Classes="titre" Text="Invitations reçues" IsVisible="{Binding AInvitations}" />
+            <ItemsControl ItemsSource="{Binding Invitations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:InvitationVM">
+                  <Border Background="#2087CEFA" CornerRadius="6" Padding="8" Margin="0,2">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBlock Text="{Binding Adversaire}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <Button Grid.Column="1" Content="Accepter" Command="{Binding Accepter}" Margin="6,0" Classes="accent" />
+                      <Button Grid.Column="2" Content="Refuser" Command="{Binding Refuser}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="titre" Text="Joueurs disponibles" />
+            <TextBlock Text="Aucun joueur disponible." Opacity="0.6" IsVisible="{Binding SansJoueurs}" />
+            <ItemsControl ItemsSource="{Binding Joueurs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:JoueurVM">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <TextBlock Text="{Binding Utilisateur}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Button Grid.Column="1" Content="Inviter" Command="{Binding Inviter}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="titre" Text="Parties sauvegardées" />
+            <TextBlock Text="Aucune partie sauvegardée." Opacity="0.6" IsVisible="{Binding SansParties}" />
+            <ItemsControl ItemsSource="{Binding Parties}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PartieSauvVM">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Titre}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Details}" FontSize="12" Opacity="0.65" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Reprendre" Command="{Binding Reprendre}"
+                            IsEnabled="{Binding PeutReprendre}" VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Panel>
+  </DockPanel>
+</Window>
