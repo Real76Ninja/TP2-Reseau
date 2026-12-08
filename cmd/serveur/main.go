@@ -13,10 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"tp2echecs/internal/chiffrement"
 	"tp2echecs/internal/serveur/api"
 	"tp2echecs/internal/serveur/bd"
 	"tp2echecs/internal/serveur/config"
 	"tp2echecs/internal/serveur/jetons"
+	"tp2echecs/internal/serveur/udp"
 )
 
 func main() {
@@ -50,18 +52,44 @@ func executer() error {
 		return err
 	}
 
+	pemCle, err := os.ReadFile(cfg.ClePriveeFichier)
+	if err != nil {
+		return fmt.Errorf("clé privée du serveur : %w", err)
+	}
+	clePrivee, err := chiffrement.ChargerClePrivee(pemCle)
+	if err != nil {
+		return err
+	}
+
+	serveurUDP := udp.Nouveau(udp.Options{
+		Adresse:           fmt.Sprintf(":%d", cfg.PortUDP),
+		ClePrivee:         clePrivee,
+		Validateur:        emetteur,
+		Depot:             base,
+		Pod:               cfg.NomPod,
+		ExpirationSession: cfg.ExpirationSession,
+	})
+	if err := serveurUDP.Ouvrir(); err != nil {
+		return fmt.Errorf("UDP : %w", err)
+	}
+
 	a := api.Nouvelle(api.Options{
 		Depot:          base,
 		Jetons:         emetteur,
 		ConfianceProxy: cfg.ConfianceProxy,
 		DureeSession:   cfg.ExpirationSession,
-		UDPPret:        func() bool { return false }, // branché sur le serveur UDP à la phase 3
+		UDPPret:        serveurUDP.Pret,
 	})
 	srv := api.NouveauServeurHTTP(fmt.Sprintf(":%d", cfg.PortAPI), a.Routes(), cfg.TLS)
 
 	go nettoyerPeriodiquement(ctx, base)
 
-	erreurs := make(chan error, 1)
+	erreurs := make(chan error, 2)
+	go func() {
+		if err := serveurUDP.Servir(ctx); err != nil {
+			erreurs <- err
+		}
+	}()
 	go func() {
 		slog.Info("API à l'écoute", "port", cfg.PortAPI, "tls", cfg.TLS, "pod", cfg.NomPod)
 		var err error
