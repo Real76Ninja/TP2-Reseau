@@ -1,0 +1,26 @@
+# Secrets et clés : jamais commités (voir README, section Secrets)
+dev/
+*.key
+*.env
+secrets/
+
+# Jetons locaux du client
+*.jeton
+
+# Binaires Go
+/bin/
+*.exe
+*.test
+*.out
+
+# Avalonia / .NET
+interface/**/bin/
+interface/**/obj/
+*.user
+.vs/
+
+# Éditeurs et système
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
