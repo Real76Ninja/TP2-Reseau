@@ -13,15 +13,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
-
 	"tp2echecs/internal/chiffrement"
-	"tp2echecs/internal/protocole"
 	"tp2echecs/internal/serveur/api"
 	"tp2echecs/internal/serveur/bd"
 	"tp2echecs/internal/serveur/config"
 	"tp2echecs/internal/serveur/jetons"
 	"tp2echecs/internal/serveur/jeu"
+	"tp2echecs/internal/serveur/relais"
 	"tp2echecs/internal/serveur/stockfish"
 	"tp2echecs/internal/serveur/udp"
 )
@@ -78,6 +76,19 @@ func executer() error {
 		return fmt.Errorf("UDP : %w", err)
 	}
 
+	// Relais entre pods (UDP 9000) : livre les événements aux joueurs dont la session est sur un
+	// autre pod, et ferme l'ancienne session d'un joueur qui se reconnecte ailleurs.
+	rel := relais.Nouveau(relais.Options{
+		Port:   cfg.PortRelais,
+		Hote:   cfg.HoteRelais,
+		Secret: cfg.RelaisSecret,
+		Local:  serveurUDP,
+	})
+	if err := rel.Ouvrir(); err != nil {
+		return fmt.Errorf("relais : %w", err)
+	}
+	serveurUDP.Relais = rel
+
 	moteur, err := stockfish.Demarrer(cfg.StockfishChemin)
 	if err != nil {
 		return err
@@ -87,7 +98,7 @@ func executer() error {
 	gestionnaire := jeu.Nouveau(jeu.Options{
 		Depot:            base,
 		Moteur:           moteur,
-		Livreur:          livreurLocal{serveurUDP},
+		Livreur:          rel,
 		ExpirationPartie: cfg.ExpirationPartie,
 		ExpirationInvit:  cfg.ExpirationInvit,
 		DureeSession:     cfg.ExpirationSession,
@@ -107,7 +118,12 @@ func executer() error {
 
 	go nettoyerPeriodiquement(ctx, base)
 
-	erreurs := make(chan error, 2)
+	erreurs := make(chan error, 3)
+	go func() {
+		if err := rel.Servir(ctx); err != nil {
+			erreurs <- err
+		}
+	}()
 	go func() {
 		if err := serveurUDP.Servir(ctx); err != nil {
 			erreurs <- err
@@ -151,12 +167,4 @@ func nettoyerPeriodiquement(ctx context.Context, base *bd.BD) {
 			}
 		}
 	}
-}
-
-// livreurLocal livre les événements aux sessions de ce pod (le relais entre pods s'y ajoute
-// à la phase suivante).
-type livreurLocal struct{ srv *udp.Serveur }
-
-func (l livreurLocal) Livrer(joueur uuid.UUID, m *protocole.Message) {
-	l.srv.Envoyer(joueur, m)
 }

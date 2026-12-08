@@ -66,7 +66,7 @@ func Charger() (*Config, error) {
 		PortAPI:    l.entier("PORT_API", 8080),
 		PortUDP:    l.entier("PORT_UDP", 8081),
 		PortRelais: l.entier("PORT_RELAIS", 9000),
-		HoteRelais: l.texte("HOTE_RELAIS", "serveur-interne"),
+		HoteRelais: hoteRelais(l.texte("HOTE_RELAIS", "serveur-interne")),
 		NomPod:     l.texte("HOSTNAME", "local"),
 
 		TLS:            l.booleen("API_TLS", false),
@@ -128,6 +128,15 @@ func (c *Config) DSN() string {
 }
 
 type lecteur struct{ erreurs *[]error }
+
+// hoteRelais : « aucun » désactive le relais (un seul serveur, en développement ; PowerShell ne
+// sait pas définir une variable d'environnement vide).
+func hoteRelais(v string) string {
+	if strings.EqualFold(v, "aucun") {
+		return ""
+	}
+	return v
+}
 
 func (l lecteur) texte(nom, defaut string) string {
 	if v := strings.TrimSpace(os.Getenv(nom)); v != "" {

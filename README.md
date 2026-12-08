@@ -70,6 +70,35 @@ moins de 32 octets, ou si les deux clés JWT sont identiques.
   `ReadTimeout`, `WriteTimeout`, `IdleTimeout`.
 * **Schéma** : `CREATE TABLE IF NOT EXISTS` au démarrage, sans erreur si deux pods démarrent ensemble.
 
+## Relais entre pods (UDP 9000)
+
+Chaque pod ne détient que ses propres sessions. Pour livrer un événement (invitation, début, coup,
+nulle, fin, suspension) à un joueur, le pod essaie d'abord sa session locale ; sinon il envoie un
+datagramme de relais à **tous** les pods, trouvés par `net.LookupIP("serveur-interne")` (Service
+headless). Celui qui détient la session chiffre l'événement avec les clés du joueur et le livre ;
+les autres l'ignorent (`internal/serveur/relais`).
+
+Format (libre, entre nos pods seulement) :
+`version | genre | horodatage (ms) | nonce 8 | instance 8 | UUID du joueur | type | champs | HMAC-SHA256`.
+
+* HMAC-SHA256 avec `RELAIS_SECRET` sur tout le datagramme, vérifié (`hmac.Equal`) avant toute lecture.
+* Horodatage : rejet au-delà de 10 secondes d'écart (dans le passé comme dans le futur).
+* Nonce retenu pendant la fenêtre : un datagramme rejoué est rejeté.
+* Un seul expéditeur par pod (file) : les événements d'un joueur arrivent dans l'ordre (le coup avant la fin).
+* Genre 2 : « nouvelle session ici ». Le pod qui détient l'ancienne session du joueur la ferme ; le
+  pod émetteur reconnaît sa propre annonce à son identifiant d'instance et l'ignore.
+* Datagramme perdu : le `Pong` (demi-coups joués) et l'action 7 resynchronisent le client depuis la base.
+
+**Essai à deux serveurs hors cluster** (même base, ports différents) :
+
+```powershell
+scripts\dev-serveur.ps1 -Pod pod-1 -PortRelais 9001 -Relais '127.0.0.1:9001,127.0.0.1:9002'
+scripts\dev-serveur.ps1 -Pod pod-2 -PortApi 8444 -PortUdp 8083 -PortRelais 9002 -Relais '127.0.0.1:9001,127.0.0.1:9002'
+```
+
+Hors cluster, `HOTE_RELAIS` accepte une liste `hote:port` à la place du nom DNS ; `aucun` désactive
+le relais (un seul serveur, valeur par défaut du script).
+
 ## Règles du jeu avec Stockfish
 
 Un processus Stockfish par pod (`internal/serveur/stockfish`), piloté en UCI par `os/exec` ; un
