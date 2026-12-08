@@ -13,11 +13,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"tp2echecs/internal/chiffrement"
+	"tp2echecs/internal/protocole"
 	"tp2echecs/internal/serveur/api"
 	"tp2echecs/internal/serveur/bd"
 	"tp2echecs/internal/serveur/config"
 	"tp2echecs/internal/serveur/jetons"
+	"tp2echecs/internal/serveur/jeu"
+	"tp2echecs/internal/serveur/stockfish"
 	"tp2echecs/internal/serveur/udp"
 )
 
@@ -72,6 +77,24 @@ func executer() error {
 	if err := serveurUDP.Ouvrir(); err != nil {
 		return fmt.Errorf("UDP : %w", err)
 	}
+
+	moteur, err := stockfish.Demarrer(cfg.StockfishChemin)
+	if err != nil {
+		return err
+	}
+	defer moteur.Fermer()
+
+	gestionnaire := jeu.Nouveau(jeu.Options{
+		Depot:            base,
+		Moteur:           moteur,
+		Livreur:          livreurLocal{serveurUDP},
+		ExpirationPartie: cfg.ExpirationPartie,
+		ExpirationInvit:  cfg.ExpirationInvit,
+		DureeSession:     cfg.ExpirationSession,
+		IntervalleVerif:  cfg.IntervalleVerif,
+	})
+	serveurUDP.Jeu = gestionnaire
+	go gestionnaire.Surveiller(ctx)
 
 	a := api.Nouvelle(api.Options{
 		Depot:          base,
@@ -128,4 +151,12 @@ func nettoyerPeriodiquement(ctx context.Context, base *bd.BD) {
 			}
 		}
 	}
+}
+
+// livreurLocal livre les événements aux sessions de ce pod (le relais entre pods s'y ajoute
+// à la phase suivante).
+type livreurLocal struct{ srv *udp.Serveur }
+
+func (l livreurLocal) Livrer(joueur uuid.UUID, m *protocole.Message) {
+	l.srv.Envoyer(joueur, m)
 }

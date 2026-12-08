@@ -105,7 +105,8 @@ var schema = []string{
 	) ENGINE=InnoDB`,
 
 	// Parties. joueur2 = NULL en solitaire (Stockfish). couleur1 = couleur de joueur1,
-	// NULL tant qu'une invitation n'est pas acceptée. etat : en_attente, en_cours,
+	// NULL tant qu'une invitation n'est pas acceptée. invite = joueur qui doit répondre à
+	// l'invitation en attente (nouvelle partie ou reprise). etat : en_attente, en_cours,
 	// suspendue, terminee. coups : UCI séparés par des espaces. positions : clés de
 	// répétition (4 premiers champs FEN) séparées par « | ».
 	`CREATE TABLE IF NOT EXISTS parties (
@@ -122,6 +123,7 @@ var schema = []string{
 		etat        VARCHAR(16)  NOT NULL,
 		resultat    TINYINT      NULL,
 		nulle_par   BINARY(16)   NULL,
+		invite      BINARY(16)   NULL,
 		expiration  DATETIME(3)  NOT NULL,
 		mise_a_jour DATETIME(3)  NOT NULL,
 		INDEX (etat, expiration),

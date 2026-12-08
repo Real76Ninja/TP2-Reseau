@@ -123,7 +123,7 @@ func Charger() (*Config, error) {
 
 // DSN retourne la chaîne de connexion MariaDB (heures en UTC).
 func (c *Config) DSN() string {
-	return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&loc=UTC&timeout=5s",
+	return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&loc=UTC&timeout=5s&clientFoundRows=true",
 		c.BDUtilisateur, c.BDMotDePasse, c.BDHote, c.BDPort, c.BDNom)
 }
 

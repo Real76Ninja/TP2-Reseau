@@ -70,5 +70,35 @@ moins de 32 octets, ou si les deux clés JWT sont identiques.
   `ReadTimeout`, `WriteTimeout`, `IdleTimeout`.
 * **Schéma** : `CREATE TABLE IF NOT EXISTS` au démarrage, sans erreur si deux pods démarrent ensemble.
 
+## Règles du jeu avec Stockfish
+
+Un processus Stockfish par pod (`internal/serveur/stockfish`), piloté en UCI par `os/exec` ; un
+mutex garantit qu'une seule suite commande-réponse se déroule à la fois. Les lignes inattendues
+(`info string`, `info depth`, lignes vides) sont ignorées ; si Stockfish ne répond plus en 10 s, il
+est relancé.
+
+* **Coups possibles** : `position fen <FEN>` puis `go perft 1` ; chaque ligne `e2e4: 1` donne un
+  coup légal, jusqu'à `Nodes searched:`. Pour l'action 1, le serveur ne garde que les coups qui
+  partent de la case demandée (les deux premiers caractères du coup UCI).
+* **Validation d'un coup** : format UCI vérifié, puis le coup doit faire partie des coups légaux.
+* **Nouvelle position et échec** : `position fen <FEN> moves <coup>` puis `d` ; la ligne `Fen:` donne
+  la nouvelle position, la ligne `Checkers:` (non vide) indique que le camp au trait est en échec.
+* **Coup de Stockfish** : `setoption name Skill Level value N` (0, 5, 10, 20 selon le niveau 0 à 3,
+  réglé avant chaque `go`), `isready`, puis `go movetime 500` et la ligne `bestmove` (le `ponder`
+  est ignoré). Le niveau est enregistré avec la partie.
+
+**Détection des fins de partie** (`internal/serveur/regles`), après chaque coup, pour le camp au trait :
+
+| Fin | Méthode |
+| --- | --- |
+| Mat | `go perft 1` ne donne aucun coup (`Nodes searched: 0`) et `Checkers:` n'est pas vide |
+| Pat | aucun coup légal, `Checkers:` vide |
+| 50 coups | 5ᵉ champ de la FEN (compteur de demi-coups) ≥ 100 |
+| Répétition | la clé de la position (4 premiers champs de la FEN : pièces, trait, roques, prise en passant) paraît pour la 3ᵉ fois ; les clés de toutes les positions de la partie sont en base |
+| Matériel insuffisant | codé dans le serveur à partir des pièces de la FEN : aucune pièce, un seul fou, un seul cavalier, ou un fou de chaque côté sur des cases de même couleur (case foncée quand colonne + rangée est paire) |
+
+Le mat a priorité sur la règle des 50 coups. Les nulles par 50 coups et par répétition sont appliquées
+automatiquement (simplification de l'énoncé).
+
 *(Sections à compléter : lancement dans le cluster, création des Secrets,
 coups possibles et fins de partie, taille de l'image, HPA, test de la NetworkPolicy.)*
