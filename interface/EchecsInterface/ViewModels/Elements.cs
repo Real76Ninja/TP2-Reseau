@@ -14,8 +14,6 @@ public partial class CaseVM : ObservableObject
     private static readonly IBrush SelFoncee = Brush.Parse("#DAC34B");
     private static readonly IBrush PossClaire = Brush.Parse("#A9D18E");
     private static readonly IBrush PossFoncee = Brush.Parse("#7FA650");
-    private static readonly IBrush DerClaire = Brush.Parse("#E6E0A0");
-    private static readonly IBrush DerFoncee = Brush.Parse("#BFAE5E");
 
     public CaseVM(string nom, bool claire, Action<CaseVM> cliquer)
     {
@@ -42,14 +40,6 @@ public partial class CaseVM : ObservableObject
     [NotifyPropertyChangedFor(nameof(Marque))]
     public partial bool Possible { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Fond))]
-    public partial bool Dernier { get; set; }
-
-    /// <summary>Numéro de rangée (cases de la colonne de gauche) et lettre de colonne (rangée du bas).</summary>
-    public string EtiquetteRangee { get; set; } = "";
-    public string EtiquetteColonne { get; set; } = "";
-
     public string Symbole => Piece switch
     {
         'K' => "♔", 'Q' => "♕", 'R' => "♖", 'B' => "♗", 'N' => "♘", 'P' => "♙",
@@ -63,7 +53,6 @@ public partial class CaseVM : ObservableObject
     public IBrush Fond =>
         Selectionnee ? (EstClaire ? SelClaire : SelFoncee)
         : Possible ? (EstClaire ? PossClaire : PossFoncee)
-        : Dernier ? (EstClaire ? DerClaire : DerFoncee)
         : (EstClaire ? Claire : Foncee);
 }
 

@@ -18,13 +18,8 @@ var (
 
 type revocationsMemoire map[string]bool
 
-func (r revocationsMemoire) EstRevoque(_ context.Context, ids ...string) (bool, error) {
-	for _, id := range ids {
-		if r[id] {
-			return true, nil
-		}
-	}
-	return false, nil
+func (r revocationsMemoire) EstRevoque(_ context.Context, jti string) (bool, error) {
+	return r[jti], nil
 }
 
 func emetteur(t *testing.T, r revocationsMemoire) *Emetteur {
@@ -56,7 +51,7 @@ func TestPaireValide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := c.Joueur(); got != joueur || c.ID == "" || c.IssuedAt == nil || c.ExpiresAt == nil || c.SID != p.SID {
+	if got, _ := c.Joueur(); got != joueur || c.ID == "" || c.IssuedAt == nil || c.ExpiresAt == nil {
 		t.Fatalf("claims inattendues : %+v", c)
 	}
 	if d := c.ExpiresAt.Sub(c.IssuedAt.Time); d != 15*time.Minute {
@@ -85,7 +80,7 @@ func TestAccesEtRefreshNonInterchangeables(t *testing.T) {
 
 func claimsDeTest() Claims {
 	now := time.Now()
-	return Claims{SID: "sid", RegisteredClaims: jwt.RegisteredClaims{
+	return Claims{RegisteredClaims: jwt.RegisteredClaims{
 		Subject:   uuid.NewString(),
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(time.Minute)),
@@ -157,12 +152,5 @@ func TestRevocation(t *testing.T) {
 	rev[c.ID] = true
 	if _, err := e.ValiderAcces(context.Background(), p.Acces); !errors.Is(err, ErrJetonRevoque) {
 		t.Errorf("jti révoqué : %v", err)
-	}
-
-	// La révocation du sid invalide aussi le refresh token de la même connexion.
-	delete(rev, c.ID)
-	rev[p.SID] = true
-	if _, err := e.ValiderRefresh(context.Background(), p.Refresh); !errors.Is(err, ErrJetonRevoque) {
-		t.Errorf("sid révoqué (refresh) : %v", err)
 	}
 }

@@ -86,7 +86,7 @@ func (j *jeuTest) SessionFermee(_ context.Context, joueur uuid.UUID) {
 
 type revocations struct{}
 
-func (revocations) EstRevoque(context.Context, ...string) (bool, error) { return false, nil }
+func (revocations) EstRevoque(context.Context, string) (bool, error) { return false, nil }
 
 // ---------------------------------------------------------------------------
 // Banc d'essai

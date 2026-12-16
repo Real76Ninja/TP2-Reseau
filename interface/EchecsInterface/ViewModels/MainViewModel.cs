@@ -27,10 +27,6 @@ public partial class MainViewModel : ViewModelBase
     private List<string> _coupsSelection = new();
     private string? _coupEnAttente; // coup de promotion en attente du choix de la pièce
     private bool? _statutDemande;
-    private readonly Dictionary<string, string> _noms = new(); // partie -> nom de l'adversaire
-    private string? _inviteEnAttente;   // nom du joueur qu'on vient d'inviter
-    private bool _soloEnAttente;        // on vient de demander une partie contre Stockfish
-    private int _demiCoups;             // demi-coups joués dans la partie affichée
 
     public MainViewModel() : this(null, "aucun fichier de configuration") { }
 
@@ -112,7 +108,6 @@ public partial class MainViewModel : ViewModelBase
     public string TexteStatut => Actif ? "Passer inactif (sauvegarde la partie)" : "Passer actif";
 
     public ObservableCollection<CaseVM> Cases { get; } = new();
-    public ObservableCollection<string> Historique { get; } = new();
     public ObservableCollection<JoueurVM> Joueurs { get; } = new();
     public ObservableCollection<InvitationVM> Invitations { get; } = new();
     public ObservableCollection<PartieSauvVM> Parties { get; } = new();
@@ -140,7 +135,7 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TexteTour))]
-    [NotifyPropertyChangedFor(nameof(TexteAdversaire))]
+    [NotifyPropertyChangedFor(nameof(TexteCouleur))]
     public partial string Couleur { get; set; } = "blancs";
 
     [ObservableProperty]
@@ -163,12 +158,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool PromotionVisible { get; set; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TexteAdversaire))]
-    public partial string Adversaire { get; set; } = "";
-
-    public string TexteAdversaire =>
-        Partie is null ? "" : (Adversaire == "" ? "" : $"Contre {Adversaire} · ") + $"vous jouez les {Couleur}";
+    public string TexteCouleur => $"Vous jouez les {Couleur}";
 
     public bool EnCours => AUnePartie && !Terminee;
 
@@ -224,7 +214,6 @@ public partial class MainViewModel : ViewModelBase
         Message = "Connexion…";
     }
 
-    [RelayCommand]
     private void RafraichirListes()
     {
         if (!Authentifie) return;
@@ -233,11 +222,7 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void Solitaire()
-    {
-        _soloEnAttente = true;
-        Envoyer(new { type = "solitaire", niveau = NiveauChoisi });
-    }
+    private void Solitaire() => Envoyer(new { type = "solitaire", niveau = NiveauChoisi });
 
     [RelayCommand]
     private void BasculerStatut()
@@ -273,15 +258,6 @@ public partial class MainViewModel : ViewModelBase
     {
         if (Partie is null) return;
         Envoyer(new { type = "sauvegarder", partie = Partie });
-    }
-
-    [RelayCommand]
-    private void FermerPartie()
-    {
-        Partie = null;
-        Terminee = false;
-        EffacerSelection();
-        AfficherPosition(PositionDepart);
     }
 
     [RelayCommand]
@@ -408,11 +384,7 @@ public partial class MainViewModel : ViewModelBase
                         {
                             Uuid = uuid,
                             Utilisateur = nom,
-                            Inviter = new RelayCommand(() =>
-                            {
-                                _inviteEnAttente = nom;
-                                Envoyer(new { type = "inviter", adversaire = uuid });
-                            }),
+                            Inviter = new RelayCommand(() => Envoyer(new { type = "inviter", adversaire = uuid })),
                         });
                     }
                 break;
@@ -424,7 +396,6 @@ public partial class MainViewModel : ViewModelBase
                     {
                         var uuid = Txt(p, "uuid");
                         var enLigne = Txt(p, "mode") == "en_ligne";
-                        _noms[uuid] = enLigne ? Txt(p, "adversaire") : "Stockfish";
                         Parties.Add(new PartieSauvVM
                         {
                             Uuid = uuid,
@@ -443,7 +414,6 @@ public partial class MainViewModel : ViewModelBase
             {
                 var adv = m.TryGetProperty("adversaire", out var a) ? Txt(a, "utilisateur") : "?";
                 if (Invitations.Any(i => i.Partie == partie)) break;
-                _noms[partie] = adv;
                 InvitationVM? inv = null;
                 inv = new InvitationVM
                 {
@@ -477,8 +447,6 @@ public partial class MainViewModel : ViewModelBase
                 if (partie != Partie) break;
                 Position = Txt(m, "position");
                 EtatPartie = Txt(m, "etat");
-                MarquerDernier(Txt(m, "coup"));
-                AjouterHistorique(Txt(m, "coup"), Txt(m, "joueur"));
                 EffacerSelection();
                 AfficherPosition(Position);
                 break;
@@ -568,10 +536,7 @@ public partial class MainViewModel : ViewModelBase
                 RafraichirListes();
                 break;
             case "inviter":
-                if (_inviteEnAttente is not null && Txt(m, "partie") != "")
-                    _noms[Txt(m, "partie")] = _inviteEnAttente;
-                Message = "Invitation envoyée" + (_inviteEnAttente is null ? "." : $" à {_inviteEnAttente}.");
-                _inviteEnAttente = null;
+                Message = "Invitation envoyée.";
                 break;
             case "statut":
                 if (_statutDemande is { } s) Actif = s;
@@ -587,14 +552,9 @@ public partial class MainViewModel : ViewModelBase
 
     private void Debut(JsonElement m, string partie)
     {
-        if (partie != Partie) Historique.Clear(); // « etat » sur la même partie : on garde l'historique
-        if (_soloEnAttente && !_noms.ContainsKey(partie)) _noms[partie] = "Stockfish";
-        _soloEnAttente = false;
-        Adversaire = _noms.TryGetValue(partie, out var nom) ? nom : "";
         Partie = partie;
         Couleur = Txt(m, "couleur") == "noirs" ? "noirs" : "blancs";
         Position = Txt(m, "position");
-        _demiCoups = DemiCoupsDe(Position);
         var etat = Txt(m, "etat");
         EtatPartie = etat == "" ? "en_cours" : etat;
         Terminee = false;
@@ -605,10 +565,8 @@ public partial class MainViewModel : ViewModelBase
         if (inv is not null) Invitations.Remove(inv);
         EffacerSelection();
         Orienter();
-        MarquerDernier(Txt(m, "dernier_coup"));
         AfficherPosition(Position);
         Message = $"Partie commencée : vous jouez les {Couleur}.";
-        OnPropertyChanged(nameof(TexteAdversaire));
     }
 
     // ------------------------------------------------------------------
@@ -625,12 +583,7 @@ public partial class MainViewModel : ViewModelBase
             var rangee = noirs ? ligne + 1 : 8 - ligne;
             var fichier = noirs ? 7 - colonne : colonne;
             var nom = $"{(char)('a' + fichier)}{rangee}";
-            var c = new CaseVM(nom, (fichier + rangee) % 2 == 1, CliquerCase)
-            {
-                EtiquetteRangee = colonne == 0 ? rangee.ToString() : "",
-                EtiquetteColonne = ligne == 7 ? ((char)('a' + fichier)).ToString() : "",
-            };
-            Cases[i] = c;
+            Cases[i] = new CaseVM(nom, (fichier + rangee) % 2 == 1, CliquerCase);
         }
     }
 
@@ -649,39 +602,5 @@ public partial class MainViewModel : ViewModelBase
         }
         foreach (var c in Cases)
             c.Piece = pieces.TryGetValue(c.Nom, out var p) ? p : ' ';
-    }
-
-    /// <summary>
-    /// Ajoute un demi-coup à l'historique. Le compteur part de la FEN du « debut » (numéro du coup et
-    /// trait) : il reste juste après une reprise. On ne le relit pas dans la FEN de chaque « coup » :
-    /// en solitaire, le coup du joueur arrive avec la position d'après la réponse de Stockfish.
-    /// </summary>
-    private void AjouterHistorique(string coup, string joueur)
-    {
-        if (coup == "") return;
-        // La couleur de celui qui joue fixe la parité : un coup des blancs est un demi-coup pair.
-        // Si elle ne correspond pas, la position du « debut » contenait déjà ce coup (premier coup
-        // de Stockfish quand on a les noirs) : on recale le compteur.
-        var parBlancs = joueur == "moi" ? Couleur == "blancs" : Couleur != "blancs";
-        if ((_demiCoups % 2 == 0) != parBlancs)
-            _demiCoups += _demiCoups > 0 ? -1 : 1;
-        var numero = _demiCoups / 2 + 1;
-        var qui = joueur switch { "moi" => "vous", "stockfish" => "Stockfish", _ => Adversaire == "" ? "adversaire" : Adversaire };
-        Historique.Add(_demiCoups % 2 == 0 ? $"{numero}. {coup}  ({qui})" : $"{numero}… {coup}  ({qui})");
-        _demiCoups++;
-    }
-
-    /// <summary>Demi-coups joués d'après une FEN : (numéro du coup − 1) × 2, plus 1 si les noirs ont le trait.</summary>
-    private static int DemiCoupsDe(string fen)
-    {
-        var champs = fen.Split(' ');
-        var numero = champs.Length >= 6 && int.TryParse(champs[5], out var n) ? n : 1;
-        return (numero - 1) * 2 + (champs.ElementAtOrDefault(1) == "b" ? 1 : 0);
-    }
-
-    private void MarquerDernier(string coup)
-    {
-        foreach (var c in Cases)
-            c.Dernier = coup.Length >= 4 && (c.Nom == coup[..2] || c.Nom == coup[2..4]);
     }
 }

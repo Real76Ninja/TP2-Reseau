@@ -68,13 +68,10 @@ type Options struct {
 	ExpirationSession time.Duration // 30 s
 }
 
-// Limites contre l'épuisement des ressources.
 const (
-	maxSessions      = 20000
-	maxNonIdentifies = 2000 // poignées de main sans LoginRequest
-	maxEnCours       = 512  // datagrammes traités en parallèle
-	intervalleSigne  = 5 * time.Second
-	delaiTraitement  = 10 * time.Second
+	maxEnCours      = 512 // datagrammes traités en parallèle
+	intervalleSigne = 5 * time.Second
+	delaiTraitement = 10 * time.Second
 )
 
 // Serveur est le serveur UDP.
@@ -292,11 +289,6 @@ func (s *Serveur) poigneeDeMain(adresse *net.UDPAddr, d []byte) {
 			return
 		}
 	}
-	if len(s.toutes) >= maxSessions || s.nonIdentifies() >= maxNonIdentifies {
-		s.mu.Unlock()
-		rejet(adresse, "trop de sessions")
-		return
-	}
 	s.mu.Unlock()
 
 	privee, err := chiffrement.GenererCleEphemere()
@@ -348,19 +340,6 @@ func (s *Serveur) poigneeDeMain(adresse *net.UDPAddr, d []byte) {
 	s.mu.Unlock()
 
 	s.envoyerBrut(adresse, donnees)
-}
-
-// nonIdentifies compte les poignées de main sans LoginRequest. Appelé avec s.mu verrouillé.
-func (s *Serveur) nonIdentifies() int {
-	n := 0
-	for session := range s.toutes {
-		session.mu.Lock()
-		if !session.identifie {
-			n++
-		}
-		session.mu.Unlock()
-	}
-	return n
 }
 
 // repondre traite une requête et retourne la réponse (sans numéro de séquence).
@@ -565,13 +544,6 @@ func (s *Serveur) Envoyer(joueur uuid.UUID, m *protocole.Message) bool {
 	}
 	s.envoyerBrut(adresse, donnees)
 	return true
-}
-
-// AUneSession indique si le joueur a une session sur ce pod.
-func (s *Serveur) AUneSession(joueur uuid.UUID) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.parJoueur[joueur] != nil
 }
 
 // FermerSessionDe ferme la session locale du joueur parce qu'une nouvelle session l'a remplacée

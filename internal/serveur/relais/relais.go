@@ -5,13 +5,13 @@
 //
 // Format d'un datagramme (libre, il ne circule qu'entre nos pods) :
 //
-//	version 1 | genre 1 | horodatage 8 (ms Unix, BE) | nonce 8 | instance 8 | joueur 16 |
+//	version 1 | genre 1 | horodatage 8 (ms Unix, BE) | instance 8 | joueur 16 |
 //	type 1 | champs (protocole.EncoderChamps) | HMAC-SHA256 32
 //
 // Le HMAC (clé : RELAIS_SECRET) couvre tout ce qui précède. Un datagramme dont le HMAC est
-// invalide, ou dont l'horodatage s'écarte de plus de 10 secondes, est rejeté ; un nonce déjà vu
-// dans les 10 dernières secondes aussi (rejeu). Un datagramme perdu n'est pas renvoyé : le Pong
-// (demi-coups joués) et l'action 7 permettent au client de se resynchroniser depuis la base.
+// invalide, ou dont l'horodatage s'écarte de plus de 10 secondes, est rejeté. Un datagramme perdu
+// n'est pas renvoyé : le Pong (demi-coups joués) et l'action 7 permettent au client de se
+// resynchroniser depuis la base.
 package relais
 
 import (
@@ -23,8 +23,6 @@ import (
 	"log/slog"
 	"net"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,7 +35,7 @@ const (
 	version         = 1
 	genreEvenement  = 1 // livrer un message au joueur
 	genreSession    = 2 // le joueur a ouvert une nouvelle session ailleurs : fermer l'ancienne
-	tailleEntete    = 1 + 1 + 8 + 8 + 8 + 16 + 1
+	tailleEntete    = 1 + 1 + 8 + 8 + 16 + 1
 	tailleHMAC      = 32
 	tailleMax       = 1400
 	FenetreValidite = 10 * time.Second
@@ -50,7 +48,6 @@ var (
 	ErrTaille  = errors.New("relais : taille invalide")
 	ErrHMAC    = errors.New("relais : HMAC invalide")
 	ErrPerime  = errors.New("relais : horodatage hors de la fenêtre de 10 s")
-	ErrRejeu   = errors.New("relais : message rejoué")
 	ErrVersion = errors.New("relais : version ou genre inconnu")
 )
 
@@ -75,9 +72,6 @@ type Relais struct {
 	conn     *net.UDPConn
 	file     chan []byte
 
-	mu  sync.Mutex
-	vus map[[8]byte]time.Time // nonces des 10 dernières secondes
-
 	// Resoudre retourne les adresses (ip:port) de tous les pods ; remplaçable dans les tests.
 	Resoudre   func(ctx context.Context) ([]string, error)
 	maintenant func() time.Time
@@ -85,7 +79,7 @@ type Relais struct {
 
 // Nouveau prépare le relais (sans ouvrir le port).
 func Nouveau(o Options) *Relais {
-	r := &Relais{opt: o, file: make(chan []byte, tailleFileEnvoi), vus: map[[8]byte]time.Time{}, maintenant: time.Now}
+	r := &Relais{opt: o, file: make(chan []byte, tailleFileEnvoi), maintenant: time.Now}
 	_, _ = rand.Read(r.instance[:])
 	r.Resoudre = r.resoudreDNS
 	return r
@@ -218,11 +212,7 @@ func (r *Relais) envoyer(ctx context.Context) {
 }
 
 // resoudreDNS : le DNS d'un Service headless renvoie l'adresse de chaque pod (la nôtre comprise).
-// Pour un essai hors cluster, HOTE_RELAIS peut aussi être une liste « hote:port,hote:port ».
 func (r *Relais) resoudreDNS(ctx context.Context) ([]string, error) {
-	if strings.Contains(r.opt.Hote, ":") {
-		return strings.Split(r.opt.Hote, ","), nil
-	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, r.opt.Hote)
 	if err != nil {
 		return nil, err
@@ -243,11 +233,6 @@ func (r *Relais) construire(genre byte, joueur uuid.UUID, m *protocole.Message) 
 	d := make([]byte, 0, tailleEntete+len(champs)+tailleHMAC)
 	d = append(d, version, genre)
 	d = binary.BigEndian.AppendUint64(d, uint64(r.maintenant().UnixMilli()))
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, err
-	}
-	d = append(d, nonce[:]...)
 	d = append(d, r.instance[:]...)
 	d = append(d, joueur[:]...)
 	d = append(d, m.Type)
@@ -259,7 +244,7 @@ func (r *Relais) construire(genre byte, joueur uuid.UUID, m *protocole.Message) 
 	return d, nil
 }
 
-// verifier contrôle le HMAC (avant toute lecture du contenu), l'horodatage et le rejeu.
+// verifier contrôle le HMAC (avant toute lecture du contenu) et l'horodatage.
 func (r *Relais) verifier(d []byte) (genre byte, instance [8]byte, joueur uuid.UUID, m *protocole.Message, err error) {
 	if len(d) < tailleEntete+tailleHMAC || len(d) > tailleMax {
 		return 0, instance, joueur, nil, ErrTaille
@@ -273,38 +258,14 @@ func (r *Relais) verifier(d []byte) (genre byte, instance [8]byte, joueur uuid.U
 	}
 	genre = contenu[1]
 	horodatage := time.UnixMilli(int64(binary.BigEndian.Uint64(contenu[2:10])))
-	maintenant := r.maintenant()
-	if ecart := maintenant.Sub(horodatage); ecart > FenetreValidite || ecart < -FenetreValidite {
+	if ecart := r.maintenant().Sub(horodatage); ecart > FenetreValidite || ecart < -FenetreValidite {
 		return 0, instance, joueur, nil, ErrPerime
 	}
-	var nonce [8]byte
-	copy(nonce[:], contenu[10:18])
-	if !r.noter(nonce, maintenant) {
-		return 0, instance, joueur, nil, ErrRejeu
-	}
-	copy(instance[:], contenu[18:26])
-	copy(joueur[:], contenu[26:42])
-	champs, err := protocole.DecoderChamps(contenu[43:])
+	copy(instance[:], contenu[10:18])
+	copy(joueur[:], contenu[18:34])
+	champs, err := protocole.DecoderChamps(contenu[35:])
 	if err != nil {
 		return 0, instance, joueur, nil, err
 	}
-	return genre, instance, joueur, &protocole.Message{Type: contenu[42], Champs: champs}, nil
-}
-
-// noter retient le nonce ; false s'il a déjà été vu dans la fenêtre.
-func (r *Relais) noter(nonce [8]byte, maintenant time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.vus) > 4096 {
-		for n, t := range r.vus {
-			if maintenant.Sub(t) > 2*FenetreValidite {
-				delete(r.vus, n)
-			}
-		}
-	}
-	if t, ok := r.vus[nonce]; ok && maintenant.Sub(t) <= 2*FenetreValidite {
-		return false
-	}
-	r.vus[nonce] = maintenant
-	return true
+	return genre, instance, joueur, &protocole.Message{Type: contenu[34], Champs: champs}, nil
 }

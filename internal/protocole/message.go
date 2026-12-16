@@ -85,11 +85,6 @@ func (m *Message) Brut(etiquette byte) ([]byte, error) {
 	return v[0], nil
 }
 
-// Tous retourne toutes les valeurs d'un champ répété.
-func (m *Message) Tous(etiquette byte) [][]byte {
-	return m.Champs[etiquette]
-}
-
 // Byte lit un champ Byte.
 func (m *Message) Byte(etiquette byte) (byte, error) {
 	v, err := m.Brut(etiquette)

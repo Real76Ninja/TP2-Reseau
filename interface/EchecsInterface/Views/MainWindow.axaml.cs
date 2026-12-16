@@ -1,4 +1,3 @@
-using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia.Controls;
 using EchecsInterface.ViewModels;
@@ -15,16 +14,10 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) =>
         {
             if (_vm is not null)
-            {
                 _vm.PropertyChanged -= Changement;
-                _vm.Historique.CollectionChanged -= NouveauCoup;
-            }
             _vm = DataContext as MainViewModel;
             if (_vm is not null)
-            {
                 _vm.PropertyChanged += Changement;
-                _vm.Historique.CollectionChanged += NouveauCoup;
-            }
         };
     }
 
@@ -37,11 +30,5 @@ public partial class MainWindow : Window
             var choix = await new ChoixPromotion(_vm.Couleur == "blancs").ShowDialog<string?>(this);
             _vm.PromouvoirCommand.Execute(choix ?? "annuler");
         }
-    }
-
-    private void NouveauCoup(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (historique.ItemCount > 0)
-            historique.ScrollIntoView(historique.ItemCount - 1); // dernier coup visible
     }
 }

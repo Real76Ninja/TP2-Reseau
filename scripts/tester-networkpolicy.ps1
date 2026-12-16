@@ -5,7 +5,7 @@
 #  3. Témoin : depuis un pod étiqueté app=serveur, la base répond et le datagramme arrive au relais
 #     (rejeté pour HMAC invalide, ce qui prouve qu'il a traversé la politique).
 # Les pods attendent 5 s avant d'envoyer : kindnet met quelques instants à prendre en compte un pod neuf.
-# Usage : powershell -ExecutionPolicy Bypass -File scripts	ester-networkpolicy.ps1
+# Usage : powershell -ExecutionPolicy Bypass -File scripts\tester-networkpolicy.ps1
 $ErrorActionPreference = 'Continue'
 $ns = 'echecs'
 $image = 'busybox:1.37'

@@ -107,15 +107,6 @@ func TestRejets(t *testing.T) {
 			t.Errorf("%s : %v, attendu %v", c.nom, err, c.attendu)
 		}
 	}
-
-	// Rejeu : le même datagramme, valide la première fois, est refusé la seconde.
-	d, _ := r.construire(genreEvenement, j, evenement("e2e4"))
-	if _, _, _, _, err := r.verifier(d); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, _, err := r.verifier(d); !errors.Is(err, ErrRejeu) {
-		t.Fatalf("rejeu : %v", err)
-	}
 }
 
 // Deux pods sur la boucle locale : A livre à un joueur dont la session est sur B.

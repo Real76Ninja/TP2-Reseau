@@ -76,31 +76,20 @@ func (b *BD) unJoueur(ctx context.Context, q string, arg any) (Joueur, error) {
 // Révocation des jetons (/logout)
 // ---------------------------------------------------------------------------
 
-// Revoquer inscrit un identifiant (jti ou sid) jusqu'à son expiration.
-func (b *BD) Revoquer(ctx context.Context, id string, expiration time.Time) error {
+// Revoquer inscrit un jti jusqu'à l'expiration de son jeton.
+func (b *BD) Revoquer(ctx context.Context, jti string, expiration time.Time) error {
 	_, err := b.db.ExecContext(ctx,
 		`INSERT INTO revocations (id, expiration) VALUES (?, ?)
 		 ON DUPLICATE KEY UPDATE expiration = GREATEST(expiration, VALUES(expiration))`,
-		id, expiration.UTC())
+		jti, expiration.UTC())
 	return err
 }
 
-// EstRevoque indique si l'un des identifiants est révoqué.
-func (b *BD) EstRevoque(ctx context.Context, ids ...string) (bool, error) {
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		var n int
-		err := b.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM revocations WHERE id = ?`, id).Scan(&n)
-		if err != nil {
-			return false, err
-		}
-		if n > 0 {
-			return true, nil
-		}
-	}
-	return false, nil
+// EstRevoque indique si le jti est révoqué.
+func (b *BD) EstRevoque(ctx context.Context, jti string) (bool, error) {
+	var n int
+	err := b.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM revocations WHERE id = ?`, jti).Scan(&n)
+	return n > 0, err
 }
 
 // ---------------------------------------------------------------------------

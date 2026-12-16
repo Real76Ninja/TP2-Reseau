@@ -13,10 +13,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Claims : sub (UUID du joueur), iat, exp, jti sont obligatoires. sid identifie la connexion
-// (/login) : il est commun à l'access token et au refresh token, et /logout le révoque.
+// Claims : sub (UUID du joueur), iat, exp, jti sont obligatoires.
 type Claims struct {
-	SID string `json:"sid"`
 	jwt.RegisteredClaims
 }
 
@@ -25,9 +23,9 @@ func (c *Claims) Joueur() (uuid.UUID, error) {
 	return uuid.Parse(c.Subject)
 }
 
-// Revocations dit si un jti ou un sid a été révoqué (table partagée par les pods).
+// Revocations dit si un jti a été révoqué par /logout (table partagée par les pods).
 type Revocations interface {
-	EstRevoque(ctx context.Context, ids ...string) (bool, error)
+	EstRevoque(ctx context.Context, jti string) (bool, error)
 }
 
 // Erreurs de validation.
@@ -67,32 +65,29 @@ func (e *Emetteur) DureeRefresh() time.Duration { return e.dureeRefresh }
 type Paire struct {
 	Acces   string
 	Refresh string
-	SID     string
 }
 
-// EmettrePaire crée une nouvelle connexion (nouveau sid) : access token et refresh token.
+// EmettrePaire crée l'access token et le refresh token d'un /login.
 func (e *Emetteur) EmettrePaire(joueur uuid.UUID) (Paire, error) {
-	sid := uuid.NewString()
-	acces, err := e.signer(joueur, sid, e.dureeAcces, e.cleAcces)
+	acces, err := e.signer(joueur, e.dureeAcces, e.cleAcces)
 	if err != nil {
 		return Paire{}, err
 	}
-	refresh, err := e.signer(joueur, sid, e.dureeRefresh, e.cleRefresh)
+	refresh, err := e.signer(joueur, e.dureeRefresh, e.cleRefresh)
 	if err != nil {
 		return Paire{}, err
 	}
-	return Paire{acces, refresh, sid}, nil
+	return Paire{acces, refresh}, nil
 }
 
-// EmettreAcces crée un nouvel access token pour une connexion existante (/refresh).
-func (e *Emetteur) EmettreAcces(joueur uuid.UUID, sid string) (string, error) {
-	return e.signer(joueur, sid, e.dureeAcces, e.cleAcces)
+// EmettreAcces crée un nouvel access token (/refresh).
+func (e *Emetteur) EmettreAcces(joueur uuid.UUID) (string, error) {
+	return e.signer(joueur, e.dureeAcces, e.cleAcces)
 }
 
-func (e *Emetteur) signer(joueur uuid.UUID, sid string, duree time.Duration, cle []byte) (string, error) {
+func (e *Emetteur) signer(joueur uuid.UUID, duree time.Duration, cle []byte) (string, error) {
 	now := e.maintenant()
 	c := Claims{
-		SID: sid,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   joueur.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -125,13 +120,13 @@ func (e *Emetteur) valider(ctx context.Context, jeton string, cle []byte) (*Clai
 	if err != nil {
 		return nil, fmt.Errorf("%w : %v", ErrJetonInvalide, err)
 	}
-	if c.ID == "" || c.IssuedAt == nil || c.SID == "" {
-		return nil, fmt.Errorf("%w : claims jti, iat ou sid manquantes", ErrJetonInvalide)
+	if c.ID == "" || c.IssuedAt == nil {
+		return nil, fmt.Errorf("%w : claims jti ou iat manquantes", ErrJetonInvalide)
 	}
 	if _, err := uuid.Parse(c.Subject); err != nil {
 		return nil, fmt.Errorf("%w : sub n'est pas un UUID", ErrJetonInvalide)
 	}
-	revoque, err := e.revocations.EstRevoque(ctx, c.ID, c.SID)
+	revoque, err := e.revocations.EstRevoque(ctx, c.ID)
 	if err != nil {
 		return nil, fmt.Errorf("vérification de la révocation : %w", err)
 	}

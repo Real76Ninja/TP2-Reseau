@@ -2,8 +2,6 @@ package bd
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 
 	"github.com/google/uuid"
 )
@@ -37,14 +35,4 @@ func (b *BD) ChangerStatut(ctx context.Context, joueur uuid.UUID, pod string, st
 func (b *BD) RetirerConnecte(ctx context.Context, joueur uuid.UUID, pod string) error {
 	_, err := b.db.ExecContext(ctx, `DELETE FROM connectes WHERE joueur = ? AND pod = ?`, joueur[:], pod)
 	return err
-}
-
-// PodDuJoueur retourne le pod qui détient la session du joueur (vide s'il n'est pas connecté).
-func (b *BD) PodDuJoueur(ctx context.Context, joueur uuid.UUID) (string, error) {
-	var pod string
-	err := b.db.QueryRowContext(ctx, `SELECT pod FROM connectes WHERE joueur = ?`, joueur[:]).Scan(&pod)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return pod, err
 }

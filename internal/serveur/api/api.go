@@ -36,8 +36,7 @@ type Depot interface {
 const (
 	TailleMaxCorps = 4 << 10 // 4 Kio : les corps sont de petits objets JSON
 
-	LimiteJoueursParMinute     = 30 // GET /joueurs, par joueur et par adresse
-	LimiteInscriptionsParHeure = 20 // POST /inscription, par adresse
+	LimiteJoueursParMinute = 30 // GET /joueurs, par joueur et par adresse
 
 	SeuilEchecsNom     = 3  // échecs de /login avant le premier blocage, par nom
 	SeuilEchecsAdresse = 10 // et par adresse (plusieurs joueurs derrière une même adresse)

@@ -65,15 +65,10 @@ func (d *depotMemoire) Revoquer(_ context.Context, id string, _ time.Time) error
 	d.revoques[id] = true
 	return nil
 }
-func (d *depotMemoire) EstRevoque(_ context.Context, ids ...string) (bool, error) {
+func (d *depotMemoire) EstRevoque(_ context.Context, jti string) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, id := range ids {
-		if d.revoques[id] {
-			return true, nil
-		}
-	}
-	return false, nil
+	return d.revoques[jti], nil
 }
 func (d *depotMemoire) BloqueJusqua(_ context.Context, cle string) (time.Time, error) {
 	d.mu.Lock()
@@ -223,11 +218,11 @@ func TestMiddlewareJWT(t *testing.T) {
 	}
 }
 
-func TestLogoutRevoqueAccesEtRefresh(t *testing.T) {
+func TestLogoutRevoqueLeJti(t *testing.T) {
 	b := nouveauBanc(t)
 	nom := b.inscrire("motdepasse-solide")
 	v := b.connecter(nom, "motdepasse-solide")
-	acces, refresh := v["access_token"].(string), v["refresh_token"].(string)
+	acces := v["access_token"].(string)
 
 	if code, _ := b.appel("GET", "/joueurs", "", acces); code != http.StatusOK {
 		t.Fatalf("/joueurs avant logout : %d", code)
@@ -237,9 +232,6 @@ func TestLogoutRevoqueAccesEtRefresh(t *testing.T) {
 	}
 	if code, _ := b.appel("GET", "/joueurs", "", acces); code != http.StatusUnauthorized {
 		t.Errorf("access token révoqué encore accepté : %d", code)
-	}
-	if code, _ := b.appel("POST", "/refresh", `{"refresh_token":"`+refresh+`"}`, ""); code != http.StatusUnauthorized {
-		t.Errorf("refresh token après logout encore accepté : %d", code)
 	}
 }
 

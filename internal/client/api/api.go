@@ -118,11 +118,6 @@ func (c *Client) Refresh(ctx context.Context, refresh string) (acces string, exp
 	return r.AccessToken, r.ExpireDans, err
 }
 
-// Logout révoque les jetons.
-func (c *Client) Logout(ctx context.Context, acces string) error {
-	return c.appel(ctx, "POST", "/logout", acces, nil, nil, false)
-}
-
 // Joueurs liste les joueurs connectés, actifs et sans partie.
 func (c *Client) Joueurs(ctx context.Context, acces string) ([]Joueur, error) {
 	r := []Joueur{}

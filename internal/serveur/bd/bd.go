@@ -72,8 +72,7 @@ var schema = []string{
 		cree_le      DATETIME    NOT NULL
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 
-	// Jetons révoqués par /logout : jti de l'access token et sid de la connexion
-	// (le sid révoque aussi le refresh token issu du même /login).
+	// Jetons révoqués par /logout (jti de l'access token).
 	`CREATE TABLE IF NOT EXISTS revocations (
 		id         VARCHAR(64) NOT NULL PRIMARY KEY,
 		expiration DATETIME    NOT NULL,
@@ -88,7 +87,7 @@ var schema = []string{
 		maj         DATETIME     NOT NULL
 	) ENGINE=InnoDB`,
 
-	// Compteurs à fenêtre fixe pour limiter le débit (GET /joueurs, inscription).
+	// Compteurs à fenêtre fixe pour limiter le débit de GET /joueurs.
 	`CREATE TABLE IF NOT EXISTS compteurs (
 		cle     VARCHAR(128) NOT NULL PRIMARY KEY,
 		debut   DATETIME     NOT NULL,

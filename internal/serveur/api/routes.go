@@ -27,9 +27,6 @@ func (a *API) inscription(w http.ResponseWriter, r *http.Request) {
 		erreur(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if a.depasse(w, r, "inscription:ip:"+a.adresseClient(r), time.Hour, LimiteInscriptionsParHeure) {
-		return
-	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.MotDePasse), coutBcrypt)
 	if err != nil {
@@ -165,7 +162,7 @@ func (a *API) refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	joueur, _ := claims.Joueur()
-	acces, err := a.Jetons.EmettreAcces(joueur, claims.SID)
+	acces, err := a.Jetons.EmettreAcces(joueur)
 	if err != nil {
 		a.interne(w, "émission du jeton", err)
 		return
@@ -176,15 +173,10 @@ func (a *API) refresh(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// POST /logout → 204. Révoque l'access token (jti) et la connexion (sid), donc aussi le
-// refresh token issu du même /login.
+// POST /logout → 204. Révoque l'access token par son jti.
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 	claims, _ := ClaimsDe(r.Context())
 	if err := a.Depot.Revoquer(r.Context(), claims.ID, claims.ExpiresAt.Time); err != nil {
-		a.interne(w, "révocation", err)
-		return
-	}
-	if err := a.Depot.Revoquer(r.Context(), claims.SID, time.Now().Add(a.Jetons.DureeRefresh())); err != nil {
 		a.interne(w, "révocation", err)
 		return
 	}

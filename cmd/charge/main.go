@@ -6,7 +6,7 @@
 // Usage : charge -config dev/client-a-cluster.json -sessions 20 -duree 3m
 //
 // Les comptes créés sont gardés dans un fichier (par défaut charge-comptes.json, à côté de la
-// configuration) : l'API limite les inscriptions à 20 par heure et par adresse.
+// configuration) et réutilisés d'une exécution à l'autre.
 package main
 
 import (
