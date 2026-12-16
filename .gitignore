@@ -24,3 +24,6 @@ interface/**/obj/
 .vscode/
 Thumbs.db
 .DS_Store
+
+# Énoncé (non remis)
+2.md
